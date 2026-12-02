@@ -123,6 +123,58 @@ test('replayed callback with the same TransId is idempotent', function () {
         ->and($order->fresh()->subOrders->first()->statusHistories()->count())->toBe(2); // initial + confirmed once
 });
 
+// HB-G191: the callback addresses are public and CSRF-exempt. Backend: 60
+// posts a minute per payment (RefNo) per address, under a 600/min per-address
+// flood cap, because every order's callback comes from iPay88's few servers;
+// a payment a 429 delays is still rescued by the expiry command's requery.
+// The browser return keeps its own 60/min per-address bucket.
+test('the backend callback settles once, then answers 429 past 60 a minute for one payment', function () {
+    Http::fake(['*' => Http::response('00')]);
+
+    $order = placeIpay88Order();
+    $payment = $order->payment;
+
+    $this->post('/payments/ipay88/backend', backendPayload($payment))->assertOk()->assertSee('RECEIVEOK');
+    $paidAt = $payment->fresh()->paid_at;
+
+    // A retry storm inside the limit: every replay acked, nothing settles twice.
+    foreach (range(2, 60) as $_) {
+        $this->post('/payments/ipay88/backend', backendPayload($payment))->assertOk();
+    }
+
+    $this->post('/payments/ipay88/backend', backendPayload($payment))->assertStatus(429);
+
+    expect($payment->fresh()->status)->toBe(GatewayPaymentStatus::Success)
+        ->and($payment->fresh()->paid_at->toIso8601String())->toBe($paidAt->toIso8601String())
+        ->and($order->fresh()->subOrders->first()->statusHistories()->count())->toBe(2);
+
+    // Every order's callback comes from the same iPay88 address: one payment's
+    // storm must not hold back the next payment (per-RefNo bucket on backend).
+    $other = placeIpay88Order()->payment;
+    $this->post('/payments/ipay88/backend', backendPayload($other, '1', 'T654321'))->assertOk()->assertSee('RECEIVEOK');
+    expect($other->fresh()->status)->toBe(GatewayPaymentStatus::Success);
+
+    // The buyer's browser return is a separate bucket.
+    $this->post('/payments/ipay88/response', backendPayload($payment))->assertRedirect();
+});
+
+test('a callback body over 64 KB is refused with 413 and writes nothing', function () {
+    Http::fake(['*' => Http::response('00')]);
+
+    $payment = placeIpay88Order()->payment;
+    // Sent as the wire body, the way iPay88's server posts it.
+    $body = http_build_query(backendPayload($payment) + ['Pad' => str_repeat('x', 65 * 1024)]);
+    $server = ['CONTENT_TYPE' => 'application/x-www-form-urlencoded'];
+
+    $this->call('POST', '/payments/ipay88/backend', [], [], [], $server, $body)->assertStatus(413);
+    // Length header alone (a multipart body has no getContent()).
+    $this->call('POST', '/payments/ipay88/response', [], [], [], $server + ['CONTENT_LENGTH' => strlen($body)], '')->assertStatus(413);
+
+    expect($payment->fresh()->status)->toBe(GatewayPaymentStatus::Pending)
+        ->and($payment->fresh()->signature_valid)->toBeNull();
+    Http::assertNothingSent();
+});
+
 test('invalid signature is flagged and never fulfils', function () {
     Http::fake(['*' => Http::response('00')]);
 

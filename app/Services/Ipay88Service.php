@@ -195,7 +195,9 @@ class Ipay88Service implements PaymentGateway
         }
 
         try {
-            $response = Http::asForm()->post($refundUrl, [
+            // HB-G197: same limit as requery(); a timeout lands in the catch
+            // below as a failed refund (manual portal record stays the truth).
+            $response = Http::asForm()->timeout(10)->post($refundUrl, [
                 'MerchantCode' => $this->settings->merchant_code,
                 'RefNo' => $payment->ref_no,
                 'Amount' => self::formatAmount($amountSen),
