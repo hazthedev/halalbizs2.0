@@ -28,7 +28,7 @@ use InvalidArgumentException;
  * matrix-aware save; only the index's delist/relist call in here.
  *
  * Stock edits go through StockService so every change leaves a movement row
- * (the web form writes `variant.stock` directly — a pre-existing gap).
+ * (the web form and CSV import do too since HB-G202).
  */
 class ProductWriteService
 {

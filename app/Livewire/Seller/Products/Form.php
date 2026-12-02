@@ -4,6 +4,7 @@ namespace App\Livewire\Seller\Products;
 
 use App\Enums\ProductCondition;
 use App\Enums\ProductStatus;
+use App\Enums\StockMovementType;
 use App\Enums\TaxClass;
 use App\Livewire\Concerns\CurrentStore;
 use App\Models\Attribute;
@@ -13,6 +14,7 @@ use App\Models\ProductOption;
 use App\Models\ProductVariant;
 use App\Services\MarketplaceLinkResolver;
 use App\Services\ProductPublishPolicy;
+use App\Services\StockService;
 use App\Settings\ModerationSettings;
 use App\Support\CatalogOptions;
 use App\Support\ContentLocales;
@@ -129,6 +131,23 @@ class Form extends Component
     public string $salePrice = '';
 
     public string $stock = '0';
+
+    /**
+     * Stock per variant id as the form loaded it (HB-G202). A save applies the
+     * seller's change from this, so a sale made while the form is open stays.
+     *
+     * @var array<int, int>
+     */
+    #[Locked]
+    public array $loadedStock = [];
+
+    /**
+     * Stock this save wrote per variant id; becomes $loadedStock only once the
+     * save commits, so a second save without a reload changes nothing.
+     *
+     * @var array<int, int>
+     */
+    private array $savedStock = [];
 
     public string $sku = '';
 
@@ -536,6 +555,8 @@ class Form extends Component
             return $product;
         });
 
+        $this->loadedStock = $this->savedStock + $this->loadedStock;
+
         $this->dispatch('toast', message: match ($product->status) {
             ProductStatus::Live => __('Product published'),
             ProductStatus::PendingReview => __('Submitted for review — it goes live once approved.'),
@@ -619,7 +640,7 @@ class Form extends Component
     /** Variations OFF → exactly one default variant, options_label null. */
     private function syncSingleVariant(Product $product): void
     {
-        $product->load('variants');
+        $this->lockVariants($product);
 
         $keep = $product->variants->firstWhere('is_default', true) ?? $product->variants->first();
 
@@ -647,12 +668,40 @@ class Form extends Component
             'sale_price_sen' => $saleSen,
             'sale_starts_at' => $saleSen !== null ? $this->parseScheduleDate($this->saleStartsAt) : null,
             'sale_ends_at' => $saleSen !== null ? $this->parseScheduleDate($this->saleEndsAt) : null,
-            'stock' => (int) $this->stock,
             'is_default' => true,
             'position' => 0,
         ];
 
-        $keep !== null ? $keep->update($payload) : $product->variants()->create($payload);
+        $keep !== null ? $keep->update($payload) : $keep = $product->variants()->create($payload);
+
+        $this->applyStock($keep, (int) $this->stock);
+    }
+
+    /**
+     * Lock the product's variant rows before any stock read (HB-G202): the
+     * same row lock CheckoutService takes, and a locking read sees the
+     * committed balance rather than this transaction's snapshot.
+     */
+    private function lockVariants(Product $product): void
+    {
+        $product->setRelation('variants', $product->variants()->lockForUpdate()->get());
+    }
+
+    /**
+     * Stock goes through StockService (movement row, oversell floor) as the
+     * seller's change from what the form loaded, on top of the locked current
+     * balance. A new variant starts at 0, so its whole stock is the change.
+     */
+    private function applyStock(ProductVariant $variant, int $target): void
+    {
+        $current = (int) $variant->stock;
+        // Lowering by more than sales have left stops at zero, never below.
+        $delta = max($target - ($this->loadedStock[$variant->id] ?? $current), -$current);
+        $this->savedStock[$variant->id] = $target;
+
+        if ($delta !== 0) {
+            app(StockService::class)->apply($variant, $delta, StockMovementType::Adjustment, 'seller-form');
+        }
     }
 
     /**
@@ -662,7 +711,8 @@ class Form extends Component
      */
     private function syncVariantMatrix(Product $product): void
     {
-        $product->load(['options.values', 'variants']);
+        $product->load('options.values');
+        $this->lockVariants($product);
 
         // 1. Find-or-create options (by group position) and values (by string).
         $valueIdLookup = [];
@@ -716,6 +766,7 @@ class Form extends Component
 
             $targets[implode(',', $sorted)] = [
                 'key' => (string) $key,
+                'stock' => (int) $row['stock'],
                 'payload' => [
                     'options_label' => implode(' / ', $labels),
                     'option_value_ids' => $valueIds,
@@ -723,7 +774,6 @@ class Form extends Component
                     'sale_price_sen' => $saleSen,
                     'sale_starts_at' => $saleSen !== null ? $this->parseScheduleDate($this->saleStartsAt) : null,
                     'sale_ends_at' => $saleSen !== null ? $this->parseScheduleDate($this->saleEndsAt) : null,
-                    'stock' => (int) $row['stock'],
                     'sku' => trim($row['sku']) !== '' ? trim($row['sku']) : null,
                     'is_default' => false,
                 ],
@@ -762,6 +812,8 @@ class Form extends Component
             } else {
                 $variant = $product->variants()->create($payload);
             }
+
+            $this->applyStock($variant, $target['stock']);
 
             $byKey[$target['key']] = $variant;
             $position++;
@@ -1204,6 +1256,7 @@ class Form extends Component
                 $this->matrix[$key]['price'] = RinggitInput::fromSen($variant->price_sen);
                 $this->matrix[$key]['sale_price'] = RinggitInput::fromSen($variant->sale_price_sen);
                 $this->matrix[$key]['stock'] = (string) $variant->stock;
+                $this->loadedStock[$variant->id] = (int) $variant->stock;
                 $this->matrix[$key]['sku'] = $variant->sku ?? '';
                 $this->matrix[$key]['variant_id'] = $variant->id;
             }
@@ -1214,6 +1267,7 @@ class Form extends Component
                 $this->price = RinggitInput::fromSen($variant->price_sen);
                 $this->salePrice = RinggitInput::fromSen($variant->sale_price_sen);
                 $this->stock = (string) $variant->stock;
+                $this->loadedStock[$variant->id] = (int) $variant->stock;
                 $this->sku = $variant->sku ?? '';
             }
         }

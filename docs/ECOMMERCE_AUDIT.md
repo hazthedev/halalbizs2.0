@@ -60,7 +60,7 @@ Scale: **39 migrations · ~45 models · 16 services · 21 enums · 81 Livewire c
 ### Inventory, shipping & fulfilment
 ✅ Per-variant stock, atomic decrement under lock; restock on cancel · ✅ seller fulfilment actions; tracking fields (free-text).
 ✅ **Driver-based shipping (M0.3)** — `ShippingCalculator` dispatches Flat/Matrix/**EasyParcel** drivers; `EasyParcelService` quotes live courier rates by postcode+weight, books shipments, returns AWB/label (config-gated, flat-fee fallback); tracking webhook → `OrderService::markDelivered`.
-✅ **stock-movement trail (M0.5)** — `StockService` + `stock_movements` on every checkout decrement/restock · ✅ **low-stock thresholds (M0.5)** — per-variant `low_stock_threshold` + `lowStock` scope, surfaced on the seller dashboard · ✅ **packing slip (M0.5)** — prices-free picking PDF · ❌ multi-warehouse · 🟡 direct courier drivers (J&T/Ninja Van) behind the same interface — later.
+✅ **stock-movement trail (M0.5)** — `StockService` + `stock_movements` on every checkout decrement/restock and every seller stock edit (form, API, CSV import; the form applies the seller's change on top of the locked current balance, HB-G202) · ✅ **low-stock thresholds (M0.5)** — per-variant `low_stock_threshold` + `lowStock` scope, surfaced on the seller dashboard · ✅ **packing slip (M0.5)** — prices-free picking PDF · ❌ multi-warehouse · 🟡 direct courier drivers (J&T/Ninja Van) behind the same interface — later.
 
 ### Customers & identity
 ✅ Email/Google/phone-OTP auth · ✅ 2FA + device guard · ✅ address book · ✅ wishlist · ✅ buyer↔seller chat (`ChatService`) · ✅ notifications · ✅ PDPA data-export/account-deletion (`Profile.php`).
