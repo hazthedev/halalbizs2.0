@@ -3,9 +3,11 @@
 namespace App\Livewire\Seller\Products;
 
 use App\Enums\ProductStatus;
+use App\Enums\StockMovementType;
 use App\Livewire\Concerns\CurrentStore;
 use App\Models\Category;
 use App\Models\Product;
+use App\Services\StockService;
 use App\Support\Csv;
 use App\Support\HtmlSanitizer;
 use App\Support\RinggitInput;
@@ -96,15 +98,21 @@ class BulkImport extends Component
                 'cod_enabled' => true,
             ]);
 
-            $product->variants()->create([
+            $variant = $product->variants()->create([
                 'sku' => trim((string) ($data['sku'] ?? '')) ?: null,
                 'options_label' => null,
                 'option_value_ids' => [],
                 'price_sen' => $priceSen,
-                'stock' => max(0, (int) ($data['stock'] ?? 0)),
                 'is_default' => true,
                 'position' => 0,
             ]);
+
+            // Opening stock through the one stock path (HB-G202), so it leaves
+            // a movement row like every other change. A new draft row has no
+            // concurrent sale to lock against.
+            if (($stock = max(0, (int) ($data['stock'] ?? 0))) > 0) {
+                app(StockService::class)->apply($variant, $stock, StockMovementType::Adjustment, 'seller-import');
+            }
 
             $created++;
         }

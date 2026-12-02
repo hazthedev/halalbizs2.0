@@ -10,7 +10,8 @@ use Livewire\Component;
 /**
  * Buyer detail (docs/08 §C) — profile, orders summary, addresses, and
  * suspend/unsuspend with reason. Suspended users are blocked at login by
- * the existing status check. PDPA anonymization arrives in M8 (docs/09 §F).
+ * the existing status check, and a live web session ends on its next request
+ * (AuthenticateBrowserSession, HB-G192). PDPA anonymization arrives in M8 (docs/09 §F).
  */
 #[Layout('layouts.admin')]
 class Detail extends Component
