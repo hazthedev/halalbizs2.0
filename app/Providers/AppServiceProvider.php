@@ -166,14 +166,26 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('api-review', fn (Request $request) => Limit::perMinute(3)->by('api-review:'.$request->user()?->id));
         RateLimiter::for('api-chat', fn (Request $request) => Limit::perMinute(30)->by('api-chat:'.$request->user()?->id));
 
-        // iPay88 callbacks (HB-G191): 60/min per address, per route. The
-        // BackendURL posts come from iPay88's few servers for every order, so
-        // this is a flood cap, not a per-order one; iPay88 resends a callback
-        // only a few times, and a payment a 429 delays is still settled by the
-        // expiry command's requery. ResponseURL (buyer browsers) keeps its own bucket.
-        RateLimiter::for('ipay88-callback', fn (Request $request) => Limit::perMinute(60)->by(
-            'ipay88-callback:'.$request->route()?->getName().'|'.ClientIp::bucket($request->ip()),
-        ));
+        // iPay88 callbacks (HB-G191): 60/min per address, per route; ResponseURL
+        // (buyer browsers) and BackendURL keep separate buckets. The BackendURL
+        // posts for EVERY order come from iPay88's few servers, so on that route
+        // 60/min per address would be a site-wide cap on payments: a 429'd
+        // callback waits for the expiry command's requery (unpaid_expiry_minutes,
+        // 60 by default). There the 60/min is per payment (RefNo) instead, under
+        // a 600/min per-address flood cap.
+        RateLimiter::for('ipay88-callback', function (Request $request) {
+            $key = 'ipay88-callback:'.$request->route()?->getName().'|'.ClientIp::bucket($request->ip());
+
+            if ($request->route()?->getName() !== 'payments.ipay88.backend') {
+                return Limit::perMinute(60)->by($key);
+            }
+
+            return [
+                // json_encode: RefNo is caller input and may arrive as an array.
+                Limit::perMinute(60)->by($key.'|'.json_encode($request->post('RefNo'))),
+                Limit::perMinute(600)->by($key),
+            ];
+        });
 
         // Reset-link requests per (email, connection). ForgotPassword::sendResetLink()
         // allows 5/minute; an hour here because every hit is an email to the victim.

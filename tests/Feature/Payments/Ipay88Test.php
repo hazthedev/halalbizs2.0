@@ -123,11 +123,12 @@ test('replayed callback with the same TransId is idempotent', function () {
         ->and($order->fresh()->subOrders->first()->statusHistories()->count())->toBe(2); // initial + confirmed once
 });
 
-// HB-G191: the callback addresses are public and CSRF-exempt. 60 posts a
-// minute per address per route: iPay88 resends a callback only a few times per
-// payment, and a payment a 429 delays is still rescued by the expiry
-// command's requery. The browser return keeps its own bucket.
-test('the backend callback settles once, then answers 429 past 60 a minute from one address', function () {
+// HB-G191: the callback addresses are public and CSRF-exempt. Backend: 60
+// posts a minute per payment (RefNo) per address, under a 600/min per-address
+// flood cap, because every order's callback comes from iPay88's few servers;
+// a payment a 429 delays is still rescued by the expiry command's requery.
+// The browser return keeps its own 60/min per-address bucket.
+test('the backend callback settles once, then answers 429 past 60 a minute for one payment', function () {
     Http::fake(['*' => Http::response('00')]);
 
     $order = placeIpay88Order();
@@ -146,6 +147,12 @@ test('the backend callback settles once, then answers 429 past 60 a minute from 
     expect($payment->fresh()->status)->toBe(GatewayPaymentStatus::Success)
         ->and($payment->fresh()->paid_at->toIso8601String())->toBe($paidAt->toIso8601String())
         ->and($order->fresh()->subOrders->first()->statusHistories()->count())->toBe(2);
+
+    // Every order's callback comes from the same iPay88 address: one payment's
+    // storm must not hold back the next payment (per-RefNo bucket on backend).
+    $other = placeIpay88Order()->payment;
+    $this->post('/payments/ipay88/backend', backendPayload($other, '1', 'T654321'))->assertOk()->assertSee('RECEIVEOK');
+    expect($other->fresh()->status)->toBe(GatewayPaymentStatus::Success);
 
     // The buyer's browser return is a separate bucket.
     $this->post('/payments/ipay88/response', backendPayload($payment))->assertRedirect();
