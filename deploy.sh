@@ -5,6 +5,7 @@
 # Usage:
 #   bash deploy.sh                 # interactive (cPanel Terminal)
 #   curl -H 'X-Deploy-Token: ...' https://<host>/deploy.php   # HTTPS webhook (LiteSpeed web user; header only, M-5)
+#       runs this script detached; read it back with deploy.php?status=latest (HB-DEP1)
 #
 # Performs: load guard, sync to origin/main, dep sync, migrations, reference
 # seeds, cache rebuild. Safe to re-run (idempotent).
@@ -15,6 +16,7 @@
 #   DEPLOY STOPPED at <sha>  a step failed (a failed migrate included); see above
 #   DEPLOY HELD: load <n>    1-min load above 17, nothing was touched
 #                            (override from a terminal: DEPLOY_IGNORE_LOAD=1)
+#   DEPLOY BUSY: ...         another deploy holds storage/deploy.lock, nothing touched
 # Way back to a previous sha: README.md, "Rollback".
 # A change to THIS file needs the webhook triggered TWICE: bash runs the old
 # in-memory copy on the first pass.
@@ -56,6 +58,29 @@ elif [ "${DEPLOY_IGNORE_LOAD:-0}" != "1" ] && awk -v l="$LOAD1" 'BEGIN { exit !(
 fi
 
 cd "$(dirname "$0")"
+
+# HB-DEP1 (port of ATP OPS-2985): one deploy at a time. mkdir is atomic; the
+# EXIT trap frees the lock on any exit, a stopped deploy included. A lock
+# older than DEPLOY_LOCK_STALE_SECONDS (default 900, the same age
+# public/deploy.php reads as "running") is from a killed run and is taken
+# over. A second deploy prints DEPLOY BUSY and exits 1, touching nothing.
+# Before the ERR trap below, so a busy run never prints DEPLOY STOPPED.
+# ponytail: age-only staleness; add a pid check if a killed run blocking the
+# next 15 min starts to hurt.
+DEPLOY_LOCK=storage/deploy.lock
+mkdir -p storage
+deploy_busy() {
+    echo "DEPLOY BUSY: another deploy is running (lock ${1}s old); nothing touched"
+    exit 1
+}
+if ! mkdir "$DEPLOY_LOCK" 2>/dev/null; then
+    LOCK_AGE=$(( $(date +%s) - $(stat -c %Y "$DEPLOY_LOCK" 2>/dev/null || stat -f %m "$DEPLOY_LOCK" 2>/dev/null || echo 0) ))
+    [ "$LOCK_AGE" -ge "${DEPLOY_LOCK_STALE_SECONDS:-900}" ] || deploy_busy "$LOCK_AGE"
+    echo "→ stale deploy lock (${LOCK_AGE}s old) taken over"
+    rm -rf "$DEPLOY_LOCK"
+    mkdir "$DEPLOY_LOCK" 2>/dev/null || deploy_busy 0
+fi
+trap 'rm -rf "$DEPLOY_LOCK"' EXIT
 
 # Any command that stops the script under `set -e` prints the result line too,
 # so a caller never has to guess from a missing "DEPLOYED".

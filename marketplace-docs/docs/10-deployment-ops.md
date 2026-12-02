@@ -6,6 +6,10 @@
 ## Production topology (start)
 One VPS, 4 vCPU / 8 GB, Ubuntu 24.04 — Nginx, PHP-FPM 8.4 (opcache, `pm.max_children` tuned), MySQL 8 (dedicated 2–4 GB buffer pool), Redis, Meilisearch (systemd, master key). Provision + deploy via **Laravel Forge** (zero-downtime deploy script: composer install → migrate --force → config/route/view cache → scout sync check → horizon:terminate → restart fpm). Cloudflare in front: DNS, CDN on media domain, WAF, rate-limit rules on `/login`, `/register`, `/payments/*`. Scale path documented: split DB → add worker box → managed MySQL.
 
+## cPanel deploy webhook (today)
+
+Until the Forge setup above exists, production deploys through `public/deploy.php` → `deploy.sh` (steps and result lines: README "Deploy"). HB-DEP1: `curl -H 'X-Deploy-Token: <token>' https://<host>/deploy.php` answers 202 at once with the run log name (`storage/logs/deploy-<Ymd>-<His>-<hex>.log`, outside the web root) and runs `deploy.sh` detached (`nohup` in a subshell, same as the ATP box). Read it back with the same header on `?status=latest` or `?status=<log name>`: `running: yes|no`, `result:` (last `DEPLOYED` / `DEPLOY STOPPED` / `DEPLOY HELD` / `DEPLOY BUSY` line, or `none yet`) and the last 20 log lines. One deploy at a time: `storage/deploy.lock`; a call while it is younger than 900 s gets 409; a lock 900 s or older is from a killed run and the next deploy takes it over. The token travels in the header only; `?token=` is refused.
+
 ## Services & processes
 - **Horizon** (supervisor): queues `default`, `mail`, `media`, `payments` (payments = dedicated worker, low concurrency, high priority — callbacks and requery jobs never wait behind image conversions), plus `webhooks` (outbound `SendWebhookJob`, M1.7), `einvoice` (`IssueEInvoiceOnOrderPaid`, M0.2), `search` (`EmbedProductJob`, M2.3), `coins` (`AwardCoinsOnCompletion`, M2.1) and `affiliate` (`RecordAffiliateCommissionOnCompletion`, M2.5). Backup/scheduled commands run on `default`.
 - **Scheduler** — single source of truth, keep in sync with `routes/console.php`:
