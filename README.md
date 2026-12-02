@@ -104,6 +104,26 @@ tested drill. Haze decides a rollback on production.
    **not safe** when the migration dropped or renamed a column or table,
    changed a column type, or moved/rewrote data — `down()` cannot bring the
    old values back. Take a `mysqldump` of the database before any rollback.
+5. **Restore the database copy taken before migrate (HB-MIG1).** When a deploy
+   has pending migrations, `deploy.sh` first runs
+   `php artisan backup:run --pre-migrate=<sha>` and prints
+   `Database copy before migrate: [local] backups/db-premigrate-<stamp>-<sha>.sql (<n> KB)`.
+   On the local disk that file is under `storage/app/private/backups/`; the
+   last 3 are kept. If the copy fails, the deploy stops before migrate. Use
+   the copy only when step 4 cannot undo the migration: it puts back EVERY
+   table as it was at `<stamp>`, so orders, payments and sign-ups written
+   after that time are lost. Haze decides. cPanel Terminal:
+   ```bash
+   cd ~/<site folder>
+   git reset --hard <previous sha>        # step 3: code that matches the old schema
+   mysql --no-defaults -h <DB_HOST> -u <DB_USERNAME> -p <DB_DATABASE> \
+     < storage/app/private/backups/db-premigrate-<stamp>-<sha>.sql
+   php artisan optimize:clear
+   php artisan config:cache && php artisan route:cache && php artisan event:cache && php artisan view:cache
+   ```
+   `-p` with no value asks for the password: never type it on the command
+   line (other users on the shared host can read it with `ps`). Not yet
+   rehearsed on the testing copy (needs SSH).
 
 Frontend assets (`public/build/`) are **committed to the repo** and built
 locally with `npm run build` — the deploy script does not build them. This is
