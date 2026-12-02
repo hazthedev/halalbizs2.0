@@ -11,6 +11,7 @@ use App\Settings\Ipay88Settings;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 
 /**
  * The gateway refund leg — `Ipay88Service::refund()` and the call to it from
@@ -103,6 +104,30 @@ it('survives an unreachable gateway instead of throwing into the refund transact
     // A refund runs inside RefundService's DB transaction. An escaping exception
     // here would roll back the seller reversal and the ledger entries too.
     expect(app(Ipay88Service::class)->refund(refundLegPayment(), 10_000, 'REF-4'))->toBeFalse();
+});
+
+// HB-G197: with no time limit a stalled gateway held the refund (and the DB
+// transaction RefundService wraps it in) open for Guzzle's 30 s default.
+it('gives the refund call the same time limit as the requery, and a timeout is a logged failed refund', function () {
+    config(['services.ipay88.refund_url' => 'https://payment.ipay88.com.my/refund']);
+    $timeouts = [];
+    Http::fake(function ($request, array $options) use (&$timeouts) {
+        $timeouts[] = $options['timeout'] ?? null;
+
+        return Http::response('00', 200);
+    });
+
+    $service = app(Ipay88Service::class);
+    $service->requery('X-1', 100);
+    $service->refund(refundLegPayment(), 10_000, 'REF-5');
+
+    expect($timeouts[1])->toBe($timeouts[0])->toBe(10);
+
+    Log::spy();
+    Http::fake(fn () => throw new ConnectionException('cURL error 28: Operation timed out after 10001 milliseconds'));
+
+    expect($service->refund(refundLegPayment(), 10_000, 'REF-6'))->toBeFalse();
+    Log::shouldHaveReceived('error')->once()->withArgs(fn ($message) => str_contains($message, 'iPay88 refund API call failed'));
 });
 
 it('resolves an ipay88 driver at all, which is what makes the refund call reachable', function () {

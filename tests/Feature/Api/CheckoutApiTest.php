@@ -17,11 +17,22 @@ use App\Services\CheckoutService;
 use App\Services\Ipay88Service;
 use App\Settings\Ipay88Settings;
 use Database\Seeders\RoleSeeder;
+use Illuminate\Foundation\Http\Events\RequestHandled;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Testing\TestCase;
 
-beforeEach(fn () => $this->seed(RoleSeeder::class));
+beforeEach(function () {
+    $this->seed(RoleSeeder::class);
+
+    // Production starts every request in a fresh PHP process, on the 'web'
+    // guard. This test app is shared across requests: auth:sanctum's
+    // shouldUse('sanctum') on an API call stays the default guard, so the next
+    // web request (the app's browser hand-off) reaches #223's session check
+    // (AuthenticateBrowserSession) with Sanctum's RequestGuard, which has no
+    // viaRemember(). Reset after every request, as production does.
+    app('events')->listen(RequestHandled::class, fn () => app('auth')->shouldUse('web'));
+});
 
 /** @return array{0: User, 1: Address, 2: TestCase} */
 function apiCheckoutBuyer(bool $verified = true): array
@@ -312,9 +323,6 @@ test('the payment status names the latest attempt, so the app can show a failed 
     $http->getJson("/api/v1/orders/{$order->order_no}/payment")->assertJsonPath('data.attempt_status', 'pending');
 
     // The BackendURL callback reports the attempt failed (iPay88 Status 0).
-    // A fresh request starts on the web guard; this test process does not
-    // (the token calls above switched it), and #223's session check needs it.
-    app('auth')->shouldUse('web');
     $this->post('/payments/ipay88/backend', apiCheckoutBackendPayload($order->payment, '0'))->assertOk();
 
     $status = $http->getJson("/api/v1/orders/{$order->order_no}/payment")

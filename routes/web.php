@@ -11,6 +11,7 @@ use App\Http\Controllers\Ipay88Controller;
 use App\Http\Controllers\NewsletterController;
 use App\Http\Controllers\PreferenceController;
 use App\Http\Controllers\ReturnPhotoController;
+use App\Http\Middleware\LimitRequestBody;
 use App\Livewire\Seller\ApplicationStatus;
 use App\Livewire\Seller\Apply;
 use App\Livewire\Storefront;
@@ -135,8 +136,12 @@ Route::get('/app/sign-in', [AppWebSignInController::class, 'show'])->middleware(
 Route::post('/app/sign-in', [AppWebSignInController::class, 'confirm'])->middleware('signed')->name('app.web-sign-in.confirm');
 
 // Gateway callbacks — CSRF-exempt (bootstrap/app.php), signature-gated instead.
-Route::post('/payments/ipay88/response', [Ipay88Controller::class, 'response'])->name('payments.ipay88.response');
-Route::post('/payments/ipay88/backend', [Ipay88Controller::class, 'backend'])->name('payments.ipay88.backend');
+// HB-G191: 60/min per address per route (AppServiceProvider) and a 64 KB body
+// cap; iPay88 posts a few hundred bytes of form fields.
+Route::middleware(['throttle:ipay88-callback', LimitRequestBody::class.':65536'])->group(function () {
+    Route::post('/payments/ipay88/response', [Ipay88Controller::class, 'response'])->name('payments.ipay88.response');
+    Route::post('/payments/ipay88/backend', [Ipay88Controller::class, 'backend'])->name('payments.ipay88.backend');
+});
 
 // Courier tracking webhooks (provider-authenticated, CSRF-exempt in bootstrap/app.php).
 Route::post('/shipping/easyparcel/tracking', [EasyParcelWebhookController::class, 'tracking'])->name('shipping.easyparcel.tracking');
