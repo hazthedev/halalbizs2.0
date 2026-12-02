@@ -141,6 +141,14 @@ class Form extends Component
     #[Locked]
     public array $loadedStock = [];
 
+    /**
+     * Stock this save wrote per variant id; becomes $loadedStock only once the
+     * save commits, so a second save without a reload changes nothing.
+     *
+     * @var array<int, int>
+     */
+    private array $savedStock = [];
+
     public string $sku = '';
 
     /** @var array<int, array{name: string, values: array<int, string>, draft: string}> */
@@ -547,6 +555,8 @@ class Form extends Component
             return $product;
         });
 
+        $this->loadedStock = $this->savedStock + $this->loadedStock;
+
         $this->dispatch('toast', message: match ($product->status) {
             ProductStatus::Live => __('Product published'),
             ProductStatus::PendingReview => __('Submitted for review — it goes live once approved.'),
@@ -687,6 +697,7 @@ class Form extends Component
         $current = (int) $variant->stock;
         // Lowering by more than sales have left stops at zero, never below.
         $delta = max($target - ($this->loadedStock[$variant->id] ?? $current), -$current);
+        $this->savedStock[$variant->id] = $target;
 
         if ($delta !== 0) {
             app(StockService::class)->apply($variant, $delta, StockMovementType::Adjustment, 'seller-form');

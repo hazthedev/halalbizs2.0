@@ -72,6 +72,20 @@ test('a stock change is applied on top of a sale made while the form was open, w
         ->and($movement->balance_after)->toBe(12);
 });
 
+test('saving twice without a reload applies the stock change once', function () {
+    $seller = stockSeller();
+    $product = Product::factory()->create(['store_id' => $seller->store->id]);
+    $variant = $product->variants->first();
+    $variant->update(['stock' => 10]);
+
+    $form = Livewire::actingAs($seller)->test(Form::class, ['product' => $product]);
+    $form->set('stock', '15')->call('saveDraft')->assertHasNoErrors();
+    $form->call('saveDraft')->assertHasNoErrors();
+
+    expect($variant->fresh()->stock)->toBe(15)
+        ->and(StockMovement::where('type', StockMovementType::Adjustment)->count())->toBe(1);
+});
+
 test('lowering stock by more than is left stops at zero', function () {
     $seller = stockSeller();
     $product = Product::factory()->create(['store_id' => $seller->store->id]);
