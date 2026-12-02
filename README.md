@@ -109,7 +109,9 @@ tested drill. Haze decides a rollback on production.
    `php artisan backup:run --pre-migrate=<sha>` and prints
    `Database copy before migrate: [local] backups/db-premigrate-<stamp>-<sha>.sql (<n> KB)`.
    On the local disk that file is under `storage/app/private/backups/`; the
-   last 3 are kept. If the copy fails, the deploy stops before migrate. Use
+   last 3 are kept, and the nightly `backup:clean` also deletes any older than
+   `BACKUP_RETENTION_DAYS` (14). If the copy fails, the deploy stops before
+   migrate. Use
    the copy only when step 4 cannot undo the migration: it puts back EVERY
    table as it was at `<stamp>`, so orders, payments and sign-ups written
    after that time are lost. Haze decides. cPanel Terminal:
@@ -122,8 +124,10 @@ tested drill. Haze decides a rollback on production.
    php artisan config:cache && php artisan route:cache && php artisan event:cache && php artisan view:cache
    ```
    `-p` with no value asks for the password: never type it on the command
-   line (other users on the shared host can read it with `ps`). Not yet
-   rehearsed on the testing copy (needs SSH).
+   line (other users on the shared host can read it with `ps`). The restore
+   does not drop a table the bad migration CREATED (the copy never had it):
+   drop it by hand, or the next deploy's migrate stops on "table already
+   exists". Not yet rehearsed on the testing copy (needs SSH).
 
 Frontend assets (`public/build/`) are **committed to the repo** and built
 locally with `npm run build` — the deploy script does not build them. This is

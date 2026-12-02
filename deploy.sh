@@ -141,7 +141,7 @@ else
 fi
 
 # HB-MIG1 (S6, OPS-23): a database copy before any migrate that has work to do,
-# so a bad migration on live has a way back (README "Rollback", step 4).
+# so a bad migration on live has a way back (README "Rollback", step 5).
 # migrate:status --pending=2 exits 2 when migrations are pending, 0 when none.
 # Any other exit (table missing, database unreachable) = cannot tell = copy
 # anyway: fail closed. backup:run reads the credentials from config and hands
