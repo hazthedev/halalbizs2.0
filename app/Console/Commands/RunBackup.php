@@ -16,12 +16,15 @@ use Throwable;
  */
 class RunBackup extends Command
 {
-    protected $signature = 'backup:run';
+    protected $signature = 'backup:run {--pre-migrate= : Short git sha; deploy.sh takes a database-only copy before migrate (HB-MIG1)}';
 
     protected $description = 'Back up the database (+ .env) to the backup disk';
 
     /** A real dump is always bigger; a smaller file means the dump broke (HB-BAK3). */
     private const MIN_BYTES = 1024;
+
+    /** HB-MIG1: pre-migrate copies kept; older ones go (shared cPanel disk is tight). */
+    private const KEEP_PRE_MIGRATE = 3;
 
     public function handle(): int
     {
@@ -43,6 +46,16 @@ class RunBackup extends Command
         $disk = (string) config('backup.disk', 'local');
         $path = trim((string) config('backup.path', 'backups'), '/');
         $stamp = now()->format('Y-m-d_His');
+        $sha = $this->option('pre-migrate');
+
+        if ($sha !== null) {
+            // The value lands in a file name: a short hex sha only.
+            if (! preg_match('/^[0-9a-f]{4,40}$/', (string) $sha)) {
+                throw new RuntimeException('--pre-migrate needs a git sha (hex)');
+            }
+
+            return $this->preMigrate($disk, $path, "{$stamp}-{$sha}");
+        }
 
         $connection = (string) config('database.default');
         $driver = (string) config("database.connections.{$connection}.driver");
@@ -77,6 +90,31 @@ class RunBackup extends Command
         }
 
         $this->info("Backup written to [{$disk}] {$path} ({$stamp}).");
+
+        return self::SUCCESS;
+    }
+
+    /**
+     * HB-MIG1: database only (no .env), one output line (path + size) for the
+     * deploy log, then keep the newest KEEP_PRE_MIGRATE. The stamp leads the
+     * name, so name order is time order. Nightly db-<stamp> files never match.
+     */
+    private function preMigrate(string $disk, string $path, string $name): int
+    {
+        $connection = (string) config('database.default');
+        $target = "{$path}/db-premigrate-{$name}.sql";
+
+        match ((string) config("database.connections.{$connection}.driver")) {
+            'mysql' => $this->backupMysql($connection, $disk, $target),
+            'sqlite' => $this->backupSqlite($connection, $disk, $target),
+            default => throw new RuntimeException('Unsupported database driver for backup'),
+        };
+
+        $storage = Storage::disk($disk);
+        $this->info(sprintf('Database copy before migrate: [%s] %s (%s KB)', $disk, $target, number_format($storage->size($target) / 1024)));
+
+        $copies = collect($storage->files($path))->filter(fn ($f) => str_starts_with(basename($f), 'db-premigrate-'))->sort()->values();
+        $storage->delete($copies->slice(0, max(0, $copies->count() - self::KEEP_PRE_MIGRATE))->all());
 
         return self::SUCCESS;
     }

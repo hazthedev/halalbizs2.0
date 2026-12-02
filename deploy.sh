@@ -140,6 +140,30 @@ else
     echo "  ! composer not found in PATH — skipping (vendor/ assumed current; no new deps this deploy)"
 fi
 
+# HB-MIG1 (S6, OPS-23): a database copy before any migrate that has work to do,
+# so a bad migration on live has a way back (README "Rollback", step 5).
+# migrate:status --pending=2 exits 2 when migrations are pending, 0 when none.
+# Any other exit (table missing, database unreachable) = cannot tell = copy
+# anyway: fail closed. backup:run reads the credentials from config and hands
+# the password to mysqldump via MYSQL_PWD, never argv; it prints the path and
+# size only, and keeps the last 3 pre-migrate copies.
+PENDING=0
+"$PHP_BIN" artisan migrate:status --pending=2 || PENDING=$?
+if [ "$PENDING" != "0" ]; then
+    echo "→ database copy before migrate"
+    if ! "$PHP_BIN" artisan backup:run --pre-migrate="$(git rev-parse --short HEAD)"; then
+        echo "DEPLOY STOPPED: database copy before migrate failed (see above) — migrate NOT run, caches rebuilt for the current code"
+        "$PHP_BIN" artisan config:cache
+        cache_routes
+        "$PHP_BIN" artisan event:cache
+        "$PHP_BIN" artisan view:cache
+        echo "DEPLOY STOPPED at $(git rev-parse --short HEAD) (was $PREV_SHA)"
+        exit 1
+    fi
+else
+    echo "→ no pending migrations — no database copy needed"
+fi
+
 echo "→ php artisan migrate --force"
 # M-27: seeder failures were swallowed — nine `|| echo … continuing` lines with
 # nothing recording that they happened, so the deploy printed ✓ over them.
