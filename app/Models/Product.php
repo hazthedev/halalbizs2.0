@@ -63,6 +63,19 @@ class Product extends Model implements HasMedia
         ];
     }
 
+    protected static function booted(): void
+    {
+        // halal_delisted_at means "the watch took this down and may put it
+        // back". Once anyone else moves the product out of Delisted (seller
+        // relist, moderation, ban), that is no longer true: a later delist by
+        // the seller must not be undone by the restore sweep (HB-GATE1 gate).
+        static::saving(function (self $product) {
+            if ($product->isDirty('status') && $product->status !== ProductStatus::Delisted) {
+                $product->halal_delisted_at = null;
+            }
+        });
+    }
+
     public function getSlugOptions(): SlugOptions
     {
         return SlugOptions::create()

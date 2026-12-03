@@ -298,3 +298,36 @@ it('tells the seller on rejection that gated products come off sale', function (
     expect(implode(' ', $mail->introLines))->not->toContain('stay on sale')
         ->toContain('off sale');
 });
+
+// Reviewer (HB-GATE1 gate): halal_delisted_at marks "the watch took this
+// down". A seller who relists in the grace and then delists on purpose must
+// not be relisted by the restore sweep when the certificate is approved.
+it('does not relist a product the seller delisted on purpose after relisting it', function () {
+    Notification::fake();
+    $this->mock(WhipDirectory::class, fn ($m) => $m->shouldReceive('check')->andReturn(['not_found', null]));
+    $seller = gate1Seller();
+    $cert = gate1Cert($seller->store->id, CertificateStatus::Rejected, ['submitted_at' => now()->subDays(30)]);
+    $cert->addMedia(UploadedFile::fake()->create('scan.pdf', 10, 'application/pdf'))->toMediaCollection('document');
+    $product = Product::factory()->create([
+        'store_id' => $seller->store->id, 'category_id' => gate1Category()->id,
+        'halal_certificate_id' => $cert->id, 'status' => ProductStatus::Live,
+    ]);
+
+    Artisan::call('certificates:watch-expiry');
+    expect($product->fresh()->halal_delisted_at)->not->toBeNull();
+
+    // New scan: a new grace, so the seller may relist; then takes it down.
+    Livewire::actingAs($seller)->test(CertificateForm::class, ['certificate' => $cert->fresh()])
+        ->set('document', UploadedFile::fake()->create('clearer.pdf', 10, 'application/pdf'))
+        ->set('covered', [$product->id])
+        ->call('save')->assertHasNoErrors();
+    Livewire::actingAs($seller)->test(SellerProducts::class)->call('relist', $product->id);
+    expect($product->fresh()->status)->toBe(ProductStatus::Live)
+        ->and($product->fresh()->halal_delisted_at)->toBeNull();
+    Livewire::actingAs($seller)->test(SellerProducts::class)->call('delist', $product->id);
+
+    $cert->fresh()->forceFill(['status' => CertificateStatus::Approved])->save();
+    Artisan::call('certificates:watch-expiry');
+
+    expect($product->fresh()->status)->toBe(ProductStatus::Delisted);
+});
