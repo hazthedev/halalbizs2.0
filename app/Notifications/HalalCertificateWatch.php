@@ -15,14 +15,17 @@ use Illuminate\Notifications\Notification;
  *
  *   'expiring' — the renewal window opened; nothing has happened to the listings.
  *   'lapsed'   — the term ended; the covered products are off the storefront.
+ *   'blocked'  — the halal gate refuses the products (certificate rejected,
+ *                withdrawn or never approved, or none at all), so they are off
+ *                the storefront too. No certificate when the products had none.
  */
 class HalalCertificateWatch extends Notification implements ShouldQueue
 {
     use Queueable;
 
     public function __construct(
-        public HalalCertificate $certificate,
-        public string $state,          // 'expiring' | 'lapsed'
+        public ?HalalCertificate $certificate,
+        public string $state,          // 'expiring' | 'lapsed' | 'blocked'
         public int $affectedProducts = 0,
     ) {}
 
@@ -34,7 +37,29 @@ class HalalCertificateWatch extends Notification implements ShouldQueue
 
     public function toMail(object $notifiable): MailMessage
     {
-        $number = $this->certificate->number;
+        $number = $this->certificate?->number;
+
+        if ($this->state === 'blocked') {
+            $mail = (new MailMessage)
+                ->subject(__('Listings taken off sale — halal certificate needed'))
+                ->greeting(__('Hi :name,', ['name' => $notifiable->name]));
+
+            $mail = $this->certificate !== null
+                ? $mail->line(__('Certificate :number is not approved, so the listings it covers cannot stay on sale.', ['number' => $number]))
+                    ->line(trans_choice(
+                        '{1} :count product it covers has been delisted and is no longer visible to buyers.|[2,*] :count products it covers have been delisted and are no longer visible to buyers.',
+                        $this->affectedProducts,
+                        ['count' => $this->affectedProducts],
+                    ))
+                : $mail->line(trans_choice(
+                    '{1} :count product in a category that needs a halal certificate has no certificate covering it. It has been delisted and is no longer visible to buyers.|[2,*] :count products in categories that need a halal certificate have no certificate covering them. They have been delisted and are no longer visible to buyers.',
+                    $this->affectedProducts,
+                    ['count' => $this->affectedProducts],
+                ));
+
+            return $mail->line(__('Once an approved certificate covers them, those listings go back up automatically.'))
+                ->action(__('View your certificates'), route('seller.certificates'));
+        }
 
         if ($this->state === 'lapsed') {
             return (new MailMessage)
@@ -76,9 +101,9 @@ class HalalCertificateWatch extends Notification implements ShouldQueue
     {
         return [
             'type' => 'halal_certificate_'.$this->state,
-            'certificate_id' => $this->certificate->id,
-            'certificate_number' => $this->certificate->number,
-            'valid_to' => $this->certificate->valid_to->toDateString(),
+            'certificate_id' => $this->certificate?->id,
+            'certificate_number' => $this->certificate?->number,
+            'valid_to' => $this->certificate?->valid_to->toDateString(),
             'affected_products' => $this->affectedProducts,
             'url' => route('seller.products.index'),
         ];

@@ -4,7 +4,7 @@
     <x-ui.card class="p-5">
         @if ($editing !== null)
             <p class="mt-1 max-w-prose text-[13px] text-ink-soft">
-                {{ __('A renewal updates this same record, so its number and public history stay intact. It goes back for review once you send it, and the halal badge pauses until we approve it — your products stay on sale throughout.') }}
+                {{ __('A renewal updates this same record, so its number and public history stay intact. It goes back for review once you send it, and the halal badge pauses until we approve it. Your products stay on sale for up to 14 days while we check it, unless we reject it. Sending it again unchanged does not restart the 14 days.') }}
             </p>
         @endif
 

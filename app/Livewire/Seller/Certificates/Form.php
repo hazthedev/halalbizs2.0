@@ -145,11 +145,12 @@ class Form extends Component
 
         $verified = false;
         $approved = false;
+        $newGrace = true;
         $parked = collect();
 
         $store = $this->currentStore();
         [$answer, $whip] = app(WhipDirectory::class)->check($data['number'], $store->registration_no ?: $this->registrationNo);
-        DB::transaction(function () use ($certificate, $data, $answer, $whip, &$verified, &$approved, &$parked) {
+        DB::transaction(function () use ($certificate, $data, $answer, $whip, &$verified, &$approved, &$newGrace, &$parked) {
             $store = $this->currentStore();
 
             // The registration number is self-declared the first time and then
@@ -184,13 +185,23 @@ class Form extends Component
                 'export_paperwork' => $data['exportPaperwork'],
             ]);
 
+            // The review grace (ProductPublishPolicy) runs from submitted_at.
+            // Re-sending a pending or rejected certificate unchanged must not
+            // buy another 14 days (HBA-U07-01); a renewal of an approved one,
+            // or a changed number, body, expiry or scan, starts a new grace.
+            $newGrace = ! $certificate->exists
+                || $certificate->submitted_at === null
+                || $certificate->status === CertificateStatus::Approved
+                || $certificate->isDirty(['number', 'issuing_body', 'valid_to'])
+                || $this->document !== null;
+
             // store_id and the review fields are guarded, never filled: the
             // seller must not be able to submit a certificate already approved,
             // or one belonging to another store.
             $certificate->store_id = $store->id;
             $certificate->forceFill([
                 'status' => CertificateStatus::Pending,
-                'submitted_at' => now(),
+                'submitted_at' => $newGrace ? now() : $certificate->submitted_at,
                 'reviewed_at' => null,
                 'reviewed_by' => null,
                 'review_note' => null,
@@ -239,6 +250,7 @@ class Form extends Component
         $this->dispatch('toast', message: match (true) {
             $approved => __('Verified with WHIP. Your halal badge is live.'),
             $verified => __('WHIP confirmed this certificate. Our team will check it before the halal badge shows.'),
+            ! $newGrace => __('Sent for review. Nothing on the certificate changed, so the 14-day review period did not restart.'),
             default => __('Sent for review. Your products stay on sale while we check it.'),
         });
         $parked->isNotEmpty() && $this->dispatch('toast', message: __('Not on your WHIP certificate, waiting for admin: :names', ['names' => $parked->implode(', ')]));
