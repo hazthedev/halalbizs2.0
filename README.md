@@ -70,10 +70,36 @@ Production is cPanel, deployed by `deploy.sh` (interactive or via the
 9. Rebuilds config/route/event/view caches (route cache by the same rename as step 3).
 
 The **last line** is the result: `DEPLOYED <sha>` (all steps ok),
-`DEPLOY STOPPED at <sha>` (a step failed, any step) or `DEPLOY HELD: load <n>`.
+`DEPLOY STOPPED at <sha>` (a step failed, any step), `DEPLOY HELD: load <n>` or
+`DEPLOY BUSY: ...` (another deploy holds the lock; nothing touched).
 A caller compares `<sha>` with `origin/main`; anything else is not a deploy.
 A change to `deploy.sh` itself needs the webhook triggered **twice** (bash runs
 the old in-memory copy on the first pass).
+
+**Trigger and read back (HB-DEP1).** The webhook runs `deploy.sh` detached and
+answers at once; the host cut the old in-request run at ~120 s with no result
+line (2026-12-02). Header token only; `?token=` is refused.
+
+```sh
+curl -H 'X-Deploy-Token: <token>' https://<host>/deploy.php
+# 202  accepted: deploying origin/main, log storage/logs/deploy-<Ymd>-<His>-<hex>.log
+curl -H 'X-Deploy-Token: <token>' 'https://<host>/deploy.php?status=latest'   # or ?status=<log name>
+# log: <name> / running: yes|no / result: <last result line | none yet> / last 20 lines
+```
+
+The run log lives in `storage/logs/` (outside the web root, readable only through
+the status call). Poll until `result:` shows a result line; `running: no` with
+`result: none yet` = the run was killed. Hermes `tools/deploy-hb.sh` does this
+(every 10 s, max 15 min).
+
+**One deploy at a time.** `deploy.sh` holds `storage/deploy.lock` (a directory,
+`mkdir` is atomic) and frees it on any exit. A deploy call while the lock is
+younger than 900 s answers 409 and starts nothing; two calls in the same instant
+both launch, and the second prints `DEPLOY BUSY: ...` and exits 1, touching
+nothing. **Stale-lock rule:** a lock 900 s or older is from a killed run; the
+next deploy takes it over (`DEPLOY_LOCK_STALE_SECONDS` changes the age from a
+terminal). A run killed with the lock held therefore blocks deploys for at most
+15 minutes; `rm -rf storage/deploy.lock` in the cPanel Terminal clears it sooner.
 
 ### Rollback (the way back)
 
