@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\CertificateStatus;
 use App\Models\Product;
 
 /**
@@ -25,8 +26,10 @@ use App\Models\Product;
  *     block. Switching this on with a date already past would dark the
  *     catalogue at deploy, which is the exact failure the whole H-6 sequence
  *     has been avoiding.
- *  2. A submitted certificate buys REVIEW_GRACE_DAYS. A seller who has done
- *     their part is not punished for our review queue.
+ *  2. A submitted certificate buys REVIEW_GRACE_DAYS while it is Pending. A
+ *     seller who has done their part is not punished for our review queue.
+ *     A rejection ends it, and re-sending the same form unchanged does not
+ *     restart it (Seller\Certificates\Form::save keeps submitted_at).
  *  3. Grace applies to a RENEWAL too, which is what makes the 90-day nudge
  *     honest: renewing early must not cost the badge, or nobody renews early.
  */
@@ -69,8 +72,10 @@ class ProductPublishPolicy
         }
 
         // Valve 2 and 3: submitted and inside the grace window, so it stands
-        // while we review — first submission or renewal alike.
-        if ($certificate->submitted_at !== null
+        // while we review — first submission or renewal alike. Only while it
+        // IS under review: a rejection ends the grace (HBA-U07-01).
+        if ($certificate->status === CertificateStatus::Pending
+            && $certificate->submitted_at !== null
             && $certificate->submitted_at->gt(now()->subDays(self::REVIEW_GRACE_DAYS))) {
             return null;
         }

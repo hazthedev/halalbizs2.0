@@ -3,6 +3,7 @@
 namespace App\Notifications;
 
 use App\Models\HalalCertificate;
+use App\Services\ProductPublishPolicy;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -60,7 +61,11 @@ class HalalCertificateDecision extends Notification implements ShouldQueue
             ->greeting(__('Hi :name,', ['name' => $notifiable->name]))
             ->line(__('We could not verify certificate :number yet.', ['number' => $this->certificate->number]))
             ->line(__('What we found: :reason', ['reason' => $this->reason]))
-            ->line(__('Fix that and send it again — your products stay on sale in the meantime.'))
+            // Once the gate enforces, the daily watch takes the gated products a
+            // rejected certificate covers off sale (HBA-U07-02): say so.
+            ->line(app(ProductPublishPolicy::class)->enforcing()
+                ? __('Fix that and send it again. Until we approve it, products it covers in categories that need a halal certificate come off sale at our next daily check, and go back up once it is approved.')
+                : __('Fix that and send it again — your products stay on sale in the meantime.'))
             ->action(__('Update the certificate'), route('seller.certificates'));
     }
 

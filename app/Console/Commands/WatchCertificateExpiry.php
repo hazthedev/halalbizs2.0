@@ -3,8 +3,11 @@
 namespace App\Console\Commands;
 
 use App\Enums\ProductStatus;
+use App\Models\Category;
 use App\Models\HalalCertificate;
+use App\Models\Product;
 use App\Notifications\HalalCertificateWatch;
+use App\Services\ProductPublishPolicy;
 use App\Support\DisplayTime;
 use Illuminate\Console\Command;
 use Illuminate\Support\Carbon;
@@ -14,8 +17,12 @@ use Illuminate\Support\Facades\DB;
  * Halal certificate expiry watch — the last item on /welcome still chipped
  * "In build" (docs: the certificate layer shipped everything except this).
  *
- * Three sweeps, daily:
+ * Four sweeps, daily:
  *   1. LAPSED   — a term has ended, so its products come off the storefront.
+ *   1b. BLOCKED — a live gated product the publish policy now refuses
+ *                 (rejected or WHIP-withdrawn certificate, grace run out,
+ *                 listed before the gate date, category gated later) comes
+ *                 off the same way, so an approval relists it (HBA-U07-02).
  *   2. RESTORED — the term is valid again, so the products the watch took down
  *                 go back up. Only those: `halal_delisted_at` records which
  *                 ones this job delisted, so a product the SELLER withdrew is
@@ -43,7 +50,7 @@ class WatchCertificateExpiry extends Command
         $window = (int) ($this->option('days') ?: HalalCertificate::RENEWAL_WINDOW_DAYS);
         $today = DisplayTime::today();
 
-        $lapsed = $this->sweepLapsed($today);
+        $lapsed = $this->sweepLapsed($today) + $this->sweepBlocked();
         $restored = $this->sweepRestored($today);
         $nudged = $this->sweepRenewalNudge($today, $window);
 
@@ -87,6 +94,73 @@ class WatchCertificateExpiry extends Command
                         $delisted += $count;
                         $certificate->store?->user?->notify(
                             new HalalCertificateWatch($certificate, 'lapsed', $count),
+                        );
+                    }
+                }
+            });
+
+        return $delisted;
+    }
+
+    /**
+     * Live products in gated categories that ProductPublishPolicy now refuses.
+     * The gate is otherwise asked only at publish time, so without this a
+     * rejected certificate kept its products on sale for good. Same take-down
+     * as a lapse (Delisted + halal_delisted_at + seller notice), so the restore
+     * sweep below puts them back once an approved certificate covers them.
+     */
+    private function sweepBlocked(): int
+    {
+        $policy = app(ProductPublishPolicy::class);
+        if (! $policy->enforcing()) {
+            return 0;
+        }
+
+        // Resolve the category tree once, in memory: blockedReason then walks
+        // parents without a query per product.
+        $categories = Category::query()->get(['id', 'parent_id', 'requires_halal_certificate'])->keyBy('id');
+        foreach ($categories as $category) {
+            $category->setRelation('parent', $categories->get($category->parent_id));
+        }
+        $gated = $categories->filter(fn (Category $c) => $c->requiresHalalCertificate() === true)->keys();
+        if ($gated->isEmpty()) {
+            return 0;
+        }
+
+        $delisted = 0;
+
+        Product::query()
+            ->where('status', ProductStatus::Live)
+            ->whereIn('category_id', $gated)
+            ->with('halalCertificate')
+            ->chunkById(100, function ($products) use ($policy, $categories, &$delisted) {
+                $blocked = $products->filter(function (Product $product) use ($policy, $categories) {
+                    $product->setRelation('category', $categories->get($product->category_id));
+
+                    return $policy->blockedReason($product) !== null;
+                });
+
+                if ($blocked->isEmpty()) {
+                    return;
+                }
+
+                $blocked->load('store.user');
+
+                // One notice per certificate (or per store for products with none).
+                foreach ($blocked->groupBy(fn (Product $p) => $p->store_id.'-'.$p->halal_certificate_id) as $group) {
+                    $count = Product::query()
+                        ->whereKey($group->modelKeys())
+                        ->where('status', ProductStatus::Live)
+                        ->update([
+                            'status' => ProductStatus::Delisted,
+                            'halal_delisted_at' => now(),
+                        ]);
+
+                    if ($count > 0) {
+                        $delisted += $count;
+                        $first = $group->first();
+                        $first->store?->user?->notify(
+                            new HalalCertificateWatch($first->halalCertificate, 'blocked', $count),
                         );
                     }
                 }

@@ -44,7 +44,7 @@ Mọi danh sách hoạt động giống nhau: ô tìm kiếm và bộ lọc ở 
 2. Chọn **Review** ở một hàng. Kiểm tra **Holder**, **Issuing body**, **Standard**, **Facility**, **Scope** và chọn **Open the certificate document**. Tài liệu là riêng tư. Nếu không có tệp đính kèm, hãy từ chối và yêu cầu nộp.
 3. So sánh các sản phẩm người bán đã đánh dấu với phạm vi của chứng nhận. Sản phẩm mà phạm vi không nêu hiện "Not on the certificate". Chỉ chọn **Allow** khi bạn chắc chắn nó được bao phủ.
 4. Chọn **Approve** khi hợp lệ. Không sản phẩm nào có nhãn halal cho đến khi bạn duyệt. Hàng ghi **WHIP confirmed** đã được đối chiếu với WHIP theo số đăng ký của cửa hàng; vẫn hãy so với giấy SSM của cửa hàng rồi mới duyệt. Khi **Approve WHIP-confirmed certificates without admin review** (System > Settings > Moderation, chỉ superadmin) đang tắt, mọi chứng nhận WHIP xác nhận đều chờ bạn duyệt ở đây.
-5. Để từ chối, viết lý do ("The seller sees this word for word") và chọn **Reject**.
+5. Để từ chối, viết lý do ("The seller sees this word for word") và chọn **Reject**. Từ chối chấm dứt 14 ngày ân hạn xét duyệt. Sau ngày bắt đầu áp dụng, lần kiểm tra chứng nhận hằng ngày tiếp theo gỡ khỏi sàn các sản phẩm thuộc danh mục bị chặn mà chứng nhận đó bao phủ, và duyệt lại sau đó sẽ đưa chúng trở lại.
 6. Chứng nhận sắp hết hạn hiện cảnh báo cho người bán. Khi chứng nhận hết hạn, nhãn mất, và với danh mục bị chặn thì sản phẩm không còn được phép đăng.
 
 ## 5. Danh mục và quy định halal
