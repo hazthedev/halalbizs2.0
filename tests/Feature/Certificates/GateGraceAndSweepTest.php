@@ -421,3 +421,25 @@ it('says on the reject mail and the seller form that gated products stay off sal
     // fresh(): the cached store relation predates the rejection, as a new request would not.
     Livewire::actingAs($seller->fresh())->test(CertificateForm::class)->assertSee('until we approve a certificate');
 });
+
+// Reviewer (HB-GATE2 gate): an approved certificate edited to another number
+// or body is another certificate, not a renewal. Otherwise a store with a
+// rejection ticks the rejected certificate's products onto it, types a fresh
+// number, and gets 14 days on sale again.
+it('gives no grace when an approved certificate is edited to a new number or body after a rejection', function () {
+    $this->mock(WhipDirectory::class, fn ($m) => $m->shouldReceive('check')->andReturn(['not_found', null]));
+    $seller = gate1Seller();
+    $approved = gate1Cert($seller->store->id, CertificateStatus::Approved, ['submitted_at' => now()->subYear(), 'reviewed_at' => now()->subYear()]);
+    $approved->addMedia(UploadedFile::fake()->create('scan.pdf', 10, 'application/pdf'))->toMediaCollection('document');
+    $rejected = gate1Cert($seller->store->id, CertificateStatus::Rejected);
+    $moved = Product::factory()->create(['store_id' => $seller->store->id, 'category_id' => gate1Category()->id, 'halal_certificate_id' => $rejected->id]);
+
+    Livewire::actingAs($seller)->test(CertificateForm::class, ['certificate' => $approved->fresh()])
+        ->set('number', 'FAKE-OTHER-0005')->set('issuingBody', 'MUIS')
+        ->set('document', UploadedFile::fake()->create('other.pdf', 10, 'application/pdf'))
+        ->set('covered', [$moved->id])->call('save')->assertHasNoErrors();
+
+    expect($moved->fresh()->halal_certificate_id)->toBe($approved->id)
+        ->and($approved->fresh()->reviewed_at)->toBeNull()
+        ->and(app(ProductPublishPolicy::class)->blockedReason($moved->fresh()))->not->toBeNull();
+});

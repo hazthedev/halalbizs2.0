@@ -190,7 +190,11 @@ class Form extends Component
             // Re-sending a pending or rejected certificate unchanged must not
             // buy another 14 days (HBA-U07-01); a renewal of an approved one,
             // or a changed number, body, expiry or scan, starts a new grace.
-            $renewal = $certificate->exists && $certificate->status === CertificateStatus::Approved;
+            // A new number or body is another certificate, not a renewal: it
+            // must not keep the approved row's review, or a store with a
+            // rejection types a fresh number and gets 14 days (HB-GATE2).
+            $renewal = $certificate->exists && $certificate->status === CertificateStatus::Approved
+                && ! $certificate->isDirty(['number', 'issuing_body']);
             $newGrace = ! $certificate->exists
                 || $certificate->submitted_at === null
                 || $renewal
