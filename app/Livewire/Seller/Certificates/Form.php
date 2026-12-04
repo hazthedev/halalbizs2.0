@@ -150,7 +150,8 @@ class Form extends Component
 
         $store = $this->currentStore();
         [$answer, $whip] = app(WhipDirectory::class)->check($data['number'], $store->registration_no ?: $this->registrationNo);
-        DB::transaction(function () use ($certificate, $data, $answer, $whip, &$verified, &$approved, &$newGrace, &$parked) {
+        $offSale = false;
+        DB::transaction(function () use ($certificate, $data, $answer, $whip, &$verified, &$approved, &$newGrace, &$parked, &$offSale) {
             $store = $this->currentStore();
 
             // The registration number is self-declared the first time and then
@@ -189,9 +190,14 @@ class Form extends Component
             // Re-sending a pending or rejected certificate unchanged must not
             // buy another 14 days (HBA-U07-01); a renewal of an approved one,
             // or a changed number, body, expiry or scan, starts a new grace.
+            // A new number or body is another certificate, not a renewal: it
+            // must not keep the approved row's review, or a store with a
+            // rejection types a fresh number and gets 14 days (HB-GATE2).
+            $renewal = $certificate->exists && $certificate->status === CertificateStatus::Approved
+                && ! $certificate->isDirty(['number', 'issuing_body']);
             $newGrace = ! $certificate->exists
                 || $certificate->submitted_at === null
-                || $certificate->status === CertificateStatus::Approved
+                || $renewal
                 || $certificate->isDirty(['number', 'issuing_body', 'valid_to'])
                 || $this->document !== null;
 
@@ -202,8 +208,11 @@ class Form extends Component
             $certificate->forceFill([
                 'status' => CertificateStatus::Pending,
                 'submitted_at' => $newGrace ? now() : $certificate->submitted_at,
-                'reviewed_at' => null,
-                'reviewed_by' => null,
+                // A renewal of an approved certificate keeps its last review:
+                // ProductPublishPolicy reads reviewed_at on a pending row as
+                // "renewal", which keeps its grace after a rejection (HB-GATE2).
+                'reviewed_at' => $renewal ? $certificate->reviewed_at : null,
+                'reviewed_by' => $renewal ? $certificate->reviewed_by : null,
                 'review_note' => null,
                 // A renewal moves valid_to forward, so the previous nudge is
                 // spent. Clearing it here means the seller is warned again
@@ -226,6 +235,7 @@ class Form extends Component
             }
 
             $certificate->save();
+            $offSale = ! $approved && ! $renewal && $store->halal_grace_lost_at !== null;
 
             if ($this->document !== null) {
                 $certificate->addMedia($this->document->getRealPath())
@@ -250,6 +260,7 @@ class Form extends Component
         $this->dispatch('toast', message: match (true) {
             $approved => __('Verified with WHIP. Your halal badge is live.'),
             $verified => __('WHIP confirmed this certificate. Our team will check it before the halal badge shows.'),
+            $offSale => __('Sent for review. A certificate of yours was rejected, so products in halal categories stay off sale until we approve a certificate.'),
             ! $newGrace => __('Sent for review. Nothing on the certificate changed, so the 14-day review period did not restart.'),
             default => __('Sent for review. Your products stay on sale while we check it.'),
         });
@@ -274,6 +285,7 @@ class Form extends Component
             'products' => $this->storeProducts()->orderBy('name')->get(['id', 'name', 'halal_certificate_id']),
             'bodies' => HalalCertificate::BODIES,
             'retiredBody' => $this->editing !== null ? (HalalCertificate::RETIRED_BODIES[$this->issuingBody] ?? null) : null,
+            'graceLost' => $this->currentStore()->halal_grace_lost_at !== null,
         ])->title($this->editing !== null ? __('Renew or correct this certificate') : __('Register a certificate'));
     }
 }
