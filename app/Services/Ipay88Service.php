@@ -160,6 +160,10 @@ class Ipay88Service implements PaymentGateway
     /**
      * Requery — the final source of truth before marking paid (§D4).
      * Body "00" = success.
+     *
+     * HB-PAY2: a non-2xx answer or a timeout THROWS (RequestException /
+     * ConnectionException). It says nothing about whether the buyer paid, so
+     * it must never come back as a "not paid" body that a caller would act on.
      */
     public function requery(string $refNo, int $amountSen): string
     {
@@ -168,7 +172,7 @@ class Ipay88Service implements PaymentGateway
             'MerchantCode' => $this->settings->merchant_code,
             'RefNo' => $refNo,
             'Amount' => self::formatAmount($amountSen),
-        ]);
+        ])->throw();
 
         return trim($response->body());
     }

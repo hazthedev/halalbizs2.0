@@ -2958,5 +2958,6 @@
     "Listings taken off sale — halal certificate needed": "Sản phẩm bị gỡ khỏi sàn — cần chứng nhận halal",
     "Certificate :number is not approved, so the listings it covers cannot stay on sale.": "Chứng nhận :number chưa được duyệt, nên các sản phẩm nó bao phủ không thể tiếp tục được bán.",
     "{1} :count product in a category that needs a halal certificate has no certificate covering it. It has been delisted and is no longer visible to buyers.|[2,*] :count products in categories that need a halal certificate have no certificate covering them. They have been delisted and are no longer visible to buyers.": "{1} :count sản phẩm trong danh mục cần chứng nhận halal không có chứng nhận bao phủ. Sản phẩm đã bị gỡ và người mua không còn thấy.|[2,*] :count sản phẩm trong danh mục cần chứng nhận halal không có chứng nhận bao phủ. Các sản phẩm đã bị gỡ và người mua không còn thấy.",
-    "Once an approved certificate covers them, those listings go back up automatically.": "Khi có chứng nhận đã duyệt bao phủ, các sản phẩm đó tự động được bán lại."
+    "Once an approved certificate covers them, those listings go back up automatically.": "Khi có chứng nhận đã duyệt bao phủ, các sản phẩm đó tự động được bán lại.",
+    "Paid at iPay88, but this order was already settled. The order is unchanged and :ref needs a portal refund.": "Đã thanh toán tại iPay88, nhưng đơn này đã được xử lý trước đó. Đơn hàng giữ nguyên và :ref cần hoàn tiền qua cổng."
 }

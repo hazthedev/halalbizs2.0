@@ -2987,5 +2987,6 @@
     "Listings taken off sale — halal certificate needed": "Senarai diturunkan daripada jualan — sijil halal diperlukan",
     "Certificate :number is not approved, so the listings it covers cannot stay on sale.": "Sijil :number tidak diluluskan, jadi senarai yang diliputinya tidak boleh kekal dijual.",
     "{1} :count product in a category that needs a halal certificate has no certificate covering it. It has been delisted and is no longer visible to buyers.|[2,*] :count products in categories that need a halal certificate have no certificate covering them. They have been delisted and are no longer visible to buyers.": "{1} :count produk dalam kategori yang memerlukan sijil halal tiada sijil yang meliputinya. Ia telah diturunkan dan tidak lagi kelihatan kepada pembeli.|[2,*] :count produk dalam kategori yang memerlukan sijil halal tiada sijil yang meliputinya. Ia telah diturunkan dan tidak lagi kelihatan kepada pembeli.",
-    "Once an approved certificate covers them, those listings go back up automatically.": "Sebaik sijil yang diluluskan meliputinya, senarai tersebut dinaikkan semula secara automatik."
+    "Once an approved certificate covers them, those listings go back up automatically.": "Sebaik sijil yang diluluskan meliputinya, senarai tersebut dinaikkan semula secara automatik.",
+    "Paid at iPay88, but this order was already settled. The order is unchanged and :ref needs a portal refund.": "Dibayar di iPay88, tetapi pesanan ini sudah selesai. Pesanan tidak diubah dan :ref perlu bayaran balik melalui portal."
 }

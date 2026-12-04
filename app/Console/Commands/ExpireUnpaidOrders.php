@@ -13,7 +13,10 @@ use App\Notifications\OrderExpiredNotification;
 use App\Services\Ipay88Service;
 use App\Services\OrderService;
 use Illuminate\Console\Command;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 /**
  * docs/06 §D5 — runs every minute. A final requery can rescue a late
@@ -44,8 +47,25 @@ class ExpireUnpaidOrders extends Command
         foreach ($expired as $order) {
             $payment = $order->payments->where('status', GatewayPaymentStatus::Pending)->sortByDesc('id')->first();
 
+            // HB-PAY2 (HBA-U13-01, HBA-U01-03): a requery that times out or
+            // answers non-2xx does not say "not paid". Hold this order (no
+            // cancel, no restock) and move on; the next run asks again.
+            try {
+                $paidAtGateway = $payment !== null && ! $mock
+                    && $ipay88->requery($payment->ref_no, $payment->amount_sen) === '00';
+            } catch (ConnectionException|RequestException $e) {
+                Log::warning('iPay88 requery unreachable at expiry — order held, not expired.', [
+                    'order_no' => $order->order_no,
+                    'ref_no' => $payment->ref_no,
+                    'error' => $e->getMessage(),
+                ]);
+                $this->warn("Held {$order->order_no} — iPay88 could not be reached to confirm payment.");
+
+                continue;
+            }
+
             // Rescue: one final requery before cancelling.
-            if ($payment !== null && ! $mock && $ipay88->requery($payment->ref_no, $payment->amount_sen) === '00') {
+            if ($paidAtGateway) {
                 ConfirmIpay88PaymentJob::dispatchSync($payment);
                 $this->info("Rescued late payment for {$order->order_no}.");
 

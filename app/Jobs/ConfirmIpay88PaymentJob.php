@@ -14,6 +14,8 @@ use App\Services\RefundService;
 use App\Services\SubOrderStatusService;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
@@ -54,9 +56,26 @@ class ConfirmIpay88PaymentJob implements ShouldQueue
 
         // Mock/simulator mode (no merchant code configured): skip the real
         // requery and treat as settled, so preview checkouts can complete.
-        $requeryResult = $ipay88->isMock()
-            ? '00'
-            : $ipay88->requery($refNo, $amountSen);
+        // HB-PAY2: an unreachable gateway (timeout, non-2xx) is "unknown",
+        // never "not paid". Release for a later try on the backoff schedule
+        // instead of throwing: callers that run this inline (BackendURL on a
+        // sync queue, expiry, admin Requery) must not fail, and the payment
+        // stays Pending so expiry holds the order until iPay88 answers.
+        try {
+            $requeryResult = $ipay88->isMock()
+                ? '00'
+                : $ipay88->requery($refNo, $amountSen);
+        } catch (ConnectionException|RequestException $e) {
+            Log::warning('iPay88 requery unreachable — payment status unknown, will retry.', [
+                'payment_id' => $this->payment->id,
+                'ref_no' => $refNo,
+                'attempt' => $this->attempts(),
+                'error' => $e->getMessage(),
+            ]);
+            $this->release($this->backoff()[$this->attempts() - 1] ?? 600);
+
+            return;
+        }
 
         // M2: re-check status AND apply the outcome inside one locked
         // transaction. iPay88 retries the BackendURL callback, so two
@@ -83,7 +102,7 @@ class ConfirmIpay88PaymentJob implements ShouldQueue
                 return null;
             }
 
-            $payment->update([
+            $settled = [
                 'status' => GatewayPaymentStatus::Success,
                 'requery_result' => '00',
                 // PaymentId is the chosen channel (FPX bank / wallet / card code).
@@ -93,7 +112,29 @@ class ConfirmIpay88PaymentJob implements ShouldQueue
                 'ipay88_auth_code' => $this->callbackPayload['AuthCode'] ?? $payment->ipay88_auth_code,
                 'response_payload' => $this->callbackPayload ?: $payment->response_payload,
                 'paid_at' => now(),
-            ]);
+            ];
+
+            // HB-PAY2 (HBA-Z21-01/-02/-03): another attempt already settled
+            // this order (Paid, or Paid and since refunded). This money is a
+            // second charge. Record it, leave the order exactly as it is (no
+            // status, paid_at or OrderPaid), and flag the row "Needs portal
+            // refund" for a human. Nothing is refunded automatically.
+            // Expired orders keep the late-funds path below (refund recorded
+            // per cancelled sub-order).
+            if (! in_array($order->payment_status, [PaymentStatus::Pending, PaymentStatus::Expired], true)) {
+                $payment->update([...$settled, 'gateway_refund_ok' => false]);
+                Log::error('iPay88 payment settled on an order that is no longer awaiting payment — order left unchanged, refund owed in the iPay88 portal.', [
+                    'payment_id' => $payment->id,
+                    'ref_no' => $payment->ref_no,
+                    'order_id' => $order->id,
+                    'order_payment_status' => $order->payment_status->value,
+                    'amount_sen' => $payment->amount_sen,
+                ]);
+
+                return null;
+            }
+
+            $payment->update($settled);
 
             $order->update([
                 'payment_status' => PaymentStatus::Paid,
