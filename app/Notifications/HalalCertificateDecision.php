@@ -64,7 +64,7 @@ class HalalCertificateDecision extends Notification implements ShouldQueue
             // Once the gate enforces, the daily watch takes the gated products a
             // rejected certificate covers off sale (HBA-U07-02): say so.
             ->line(app(ProductPublishPolicy::class)->enforcing()
-                ? __('Fix that and send it again. Until we approve it, products it covers in categories that need a halal certificate come off sale at our next daily check, and go back up once it is approved.')
+                ? __('Fix that and send it again. Products it covers in categories that need a halal certificate come off sale at our next daily check. Any of your products in those categories without an approved certificate stay off sale until we approve a certificate, even on a new or corrected one. They go back up once an approved certificate covers them.')
                 : __('Fix that and send it again — your products stay on sale in the meantime.'))
             ->action(__('Update the certificate'), route('seller.certificates'));
     }

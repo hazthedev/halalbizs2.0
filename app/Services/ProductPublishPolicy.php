@@ -29,7 +29,11 @@ use App\Models\Product;
  *  2. A submitted certificate buys REVIEW_GRACE_DAYS while it is Pending. A
  *     seller who has done their part is not punished for our review queue.
  *     A rejection ends it, and re-sending the same form unchanged does not
- *     restart it (Seller\Certificates\Form::save keeps submitted_at).
+ *     restart it (Seller\Certificates\Form::save keeps submitted_at). After
+ *     ANY rejection the store gets no grace on any certificate, same, edited
+ *     or new, until one of its certificates is approved
+ *     (stores.halal_grace_lost_at, HB-DEC-1204a): otherwise a seller with no
+ *     real certificate re-submits with a new number and gets 14 more days.
  *  3. Grace applies to a RENEWAL too, which is what makes the 90-day nudge
  *     honest: renewing early must not cost the badge, or nobody renews early.
  */
@@ -73,10 +77,15 @@ class ProductPublishPolicy
 
         // Valve 2 and 3: submitted and inside the grace window, so it stands
         // while we review — first submission or renewal alike. Only while it
-        // IS under review: a rejection ends the grace (HBA-U07-01).
+        // IS under review: a rejection ends the grace (HBA-U07-01). A store
+        // with a rejection since its last approval gets none (HB-GATE2),
+        // except on the renewal of an approved certificate: the seller form
+        // keeps reviewed_at on that row only. The store is read only here, on
+        // the rare grace path, not for every product.
         if ($certificate->status === CertificateStatus::Pending
             && $certificate->submitted_at !== null
-            && $certificate->submitted_at->gt(now()->subDays(self::REVIEW_GRACE_DAYS))) {
+            && $certificate->submitted_at->gt(now()->subDays(self::REVIEW_GRACE_DAYS))
+            && ($certificate->reviewed_at !== null || $product->store?->halal_grace_lost_at === null)) {
             return null;
         }
 
