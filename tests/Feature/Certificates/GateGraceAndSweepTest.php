@@ -17,6 +17,7 @@ use App\Models\Store;
 use App\Models\User;
 use App\Notifications\HalalCertificateDecision;
 use App\Notifications\HalalCertificateWatch;
+use App\Services\ProductPublishPolicy;
 use App\Services\Whip\WhipDirectory;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Http\UploadedFile;
@@ -269,9 +270,11 @@ it('takes down a pre-gate listing with no certificate, under a gated parent, and
         'store_id' => $seller->store->id, 'category_id' => gate1Category(false)->id,
         'halal_certificate_id' => $rejected->id, 'status' => ProductStatus::Live,
     ]);
+    // Another store: this one has a rejection, which ends grace store-wide (HB-GATE2).
+    $other = gate1Seller()->store;
     $inGrace = Product::factory()->create([
-        'store_id' => $seller->store->id, 'category_id' => gate1Category()->id, 'status' => ProductStatus::Live,
-        'halal_certificate_id' => gate1Cert($seller->store->id, CertificateStatus::Pending, ['submitted_at' => now()->subDay()])->id,
+        'store_id' => $other->id, 'category_id' => gate1Category()->id, 'status' => ProductStatus::Live,
+        'halal_certificate_id' => gate1Cert($other->id, CertificateStatus::Pending, ['submitted_at' => now()->subDay()])->id,
     ]);
 
     Artisan::call('certificates:watch-expiry');
@@ -306,7 +309,9 @@ it('does not relist a product the seller delisted on purpose after relisting it'
     Notification::fake();
     $this->mock(WhipDirectory::class, fn ($m) => $m->shouldReceive('check')->andReturn(['not_found', null]));
     $seller = gate1Seller();
-    $cert = gate1Cert($seller->store->id, CertificateStatus::Rejected, ['submitted_at' => now()->subDays(30)]);
+    // Grace run out, never rejected: a rejection would end grace store-wide
+    // until an approval (HB-GATE2), and this test needs the new-scan grace.
+    $cert = gate1Cert($seller->store->id, CertificateStatus::Pending, ['submitted_at' => now()->subDays(30)]);
     $cert->addMedia(UploadedFile::fake()->create('scan.pdf', 10, 'application/pdf'))->toMediaCollection('document');
     $product = Product::factory()->create([
         'store_id' => $seller->store->id, 'category_id' => gate1Category()->id,
@@ -330,4 +335,111 @@ it('does not relist a product the seller delisted on purpose after relisting it'
     Artisan::call('certificates:watch-expiry');
 
     expect($product->fresh()->status)->toBe(ProductStatus::Delisted);
+});
+
+// ── HB-GATE2 (HB-DEC-1204a ruling 1): no grace after a rejection ───────────
+// A seller with no real certificate re-submitted with a new number or a new
+// row and got a fresh 14 days on sale, again and again. After any rejection
+// the store's gated products get no grace on any certificate until one of its
+// certificates is approved.
+
+function gate2Submit(User $seller, ?HalalCertificate $cert, string $number, array $covered): HalalCertificate
+{
+    $form = Livewire::actingAs($seller)->test(CertificateForm::class, $cert ? ['certificate' => $cert] : [])
+        ->set('number', $number)->set('covered', $covered);
+    if ($cert === null) {
+        $form->set('issuingBody', 'JAKIM')->set('holderName', 'Nobody Sdn Bhd')
+            ->set('validFrom', now()->subMonth()->toDateString())->set('validTo', now()->addYear()->toDateString())
+            ->set('document', UploadedFile::fake()->create('scan.pdf', 10, 'application/pdf'));
+    }
+    $form->call('save')->assertHasNoErrors();
+
+    return HalalCertificate::where('number', $number)->firstOrFail();
+}
+
+it('gives no grace on a new row or a changed number once the store has a rejection', function () {
+    $this->mock(WhipDirectory::class, fn ($m) => $m->shouldReceive('check')->andReturn(['not_found', null]));
+    $seller = gate1Seller();
+    $rejected = gate1Cert($seller->store->id, CertificateStatus::Rejected, ['submitted_at' => now()->subDays(3)]);
+    $rejected->addMedia(UploadedFile::fake()->create('scan.pdf', 10, 'application/pdf'))->toMediaCollection('document');
+    $onNew = Product::factory()->create(['store_id' => $seller->store->id, 'category_id' => gate1Category()->id]);
+    $onEdited = Product::factory()->create(['store_id' => $seller->store->id, 'category_id' => gate1Category()->id]);
+
+    gate2Submit($seller, null, 'FAKE-NEW-0002', [$onNew->id]);
+    gate2Submit($seller, $rejected->fresh(), 'FAKE-EDIT-0003', [$onEdited->id]);
+
+    $policy = app(ProductPublishPolicy::class);
+    expect($policy->blockedReason($onNew->fresh()))->not->toBeNull()
+        ->and($policy->blockedReason($onEdited->fresh()))->not->toBeNull();
+});
+
+it('keeps grace on a renewal of an approved certificate, and any approval brings grace back', function () {
+    $this->mock(WhipDirectory::class, fn ($m) => $m->shouldReceive('check')->andReturn(['not_found', null]));
+    $admin = gate1Admin();
+    $seller = gate1Seller();
+    $approved = gate1Cert($seller->store->id, CertificateStatus::Approved, ['submitted_at' => now()->subYear(), 'reviewed_at' => now()->subYear()]);
+    $approved->addMedia(UploadedFile::fake()->create('scan.pdf', 10, 'application/pdf'))->toMediaCollection('document');
+    gate1Cert($seller->store->id, CertificateStatus::Rejected);
+    $renewed = Product::factory()->create(['store_id' => $seller->store->id, 'category_id' => gate1Category()->id]);
+    $fresh = Product::factory()->create(['store_id' => $seller->store->id, 'category_id' => gate1Category()->id]);
+    $policy = app(ProductPublishPolicy::class);
+
+    gate2Submit($seller, $approved->fresh(), $approved->number, [$renewed->id]);
+    $new = gate2Submit($seller, null, 'FAKE-NEW-0004', [$fresh->id]);
+    expect($approved->fresh()->status)->toBe(CertificateStatus::Pending)
+        ->and($policy->blockedReason($renewed->fresh()))->toBeNull()
+        ->and($policy->blockedReason($fresh->fresh()))->not->toBeNull();
+
+    Livewire::actingAs($admin)->test(AdminCertificates::class)
+        ->set('filter', 'pending')->call('approve', $approved->id)->assertHasNoErrors();
+
+    expect($new->fresh()->status)->toBe(CertificateStatus::Pending)
+        ->and($policy->blockedReason($fresh->fresh()))->toBeNull();
+});
+
+it('lets the nightly sweep take down a listing in grace once the store has a rejection', function () {
+    Notification::fake();
+    $seller = gate1Seller();
+    $product = Product::factory()->create([
+        'store_id' => $seller->store->id, 'category_id' => gate1Category()->id, 'status' => ProductStatus::Live,
+        'halal_certificate_id' => gate1Cert($seller->store->id, CertificateStatus::Pending, ['submitted_at' => now()->subDay()])->id,
+    ]);
+    gate1Cert($seller->store->id, CertificateStatus::Rejected);
+
+    Artisan::call('certificates:watch-expiry');
+
+    expect($product->fresh()->status)->toBe(ProductStatus::Delisted);
+});
+
+it('says on the reject mail and the seller form that gated products stay off sale until a certificate is approved', function () {
+    $seller = gate1Seller();
+    $cert = gate1Cert($seller->store->id, CertificateStatus::Rejected);
+
+    $mail = (new HalalCertificateDecision($cert, 'rejected', 'Blurry scan'))->toMail($seller);
+
+    expect(implode(' ', $mail->introLines))->toContain('until we approve a certificate');
+    // fresh(): the cached store relation predates the rejection, as a new request would not.
+    Livewire::actingAs($seller->fresh())->test(CertificateForm::class)->assertSee('until we approve a certificate');
+});
+
+// Reviewer (HB-GATE2 gate): an approved certificate edited to another number
+// or body is another certificate, not a renewal. Otherwise a store with a
+// rejection ticks the rejected certificate's products onto it, types a fresh
+// number, and gets 14 days on sale again.
+it('gives no grace when an approved certificate is edited to a new number or body after a rejection', function () {
+    $this->mock(WhipDirectory::class, fn ($m) => $m->shouldReceive('check')->andReturn(['not_found', null]));
+    $seller = gate1Seller();
+    $approved = gate1Cert($seller->store->id, CertificateStatus::Approved, ['submitted_at' => now()->subYear(), 'reviewed_at' => now()->subYear()]);
+    $approved->addMedia(UploadedFile::fake()->create('scan.pdf', 10, 'application/pdf'))->toMediaCollection('document');
+    $rejected = gate1Cert($seller->store->id, CertificateStatus::Rejected);
+    $moved = Product::factory()->create(['store_id' => $seller->store->id, 'category_id' => gate1Category()->id, 'halal_certificate_id' => $rejected->id]);
+
+    Livewire::actingAs($seller)->test(CertificateForm::class, ['certificate' => $approved->fresh()])
+        ->set('number', 'FAKE-OTHER-0005')->set('issuingBody', 'MUIS')
+        ->set('document', UploadedFile::fake()->create('other.pdf', 10, 'application/pdf'))
+        ->set('covered', [$moved->id])->call('save')->assertHasNoErrors();
+
+    expect($moved->fresh()->halal_certificate_id)->toBe($approved->id)
+        ->and($approved->fresh()->reviewed_at)->toBeNull()
+        ->and(app(ProductPublishPolicy::class)->blockedReason($moved->fresh()))->not->toBeNull();
 });

@@ -132,7 +132,8 @@ class WatchCertificateExpiry extends Command
         Product::query()
             ->where('status', ProductStatus::Live)
             ->whereIn('category_id', $gated)
-            ->with('halalCertificate')
+            // store: the policy reads halal_grace_lost_at on the grace path (HB-GATE2).
+            ->with(['halalCertificate', 'store'])
             ->chunkById(100, function ($products) use ($policy, $categories, &$delisted) {
                 $blocked = $products->filter(function (Product $product) use ($policy, $categories) {
                     $product->setRelation('category', $categories->get($product->category_id));
@@ -144,7 +145,7 @@ class WatchCertificateExpiry extends Command
                     return;
                 }
 
-                $blocked->load('store.user');
+                $blocked->loadMissing('store.user');
 
                 // One notice per certificate (or per store for products with none).
                 foreach ($blocked->groupBy(fn (Product $p) => $p->store_id.'-'.$p->halal_certificate_id) as $group) {

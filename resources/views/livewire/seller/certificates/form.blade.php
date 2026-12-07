@@ -2,9 +2,14 @@
     <x-ui.section-heading as="h1" :title="$editing !== null ? __('Renew or correct this certificate') : __('Register a certificate')" />
 
     <x-ui.card class="p-5">
+        @if ($graceLost)
+            <p class="mt-1 max-w-prose text-[13px] font-medium text-ink">
+                {{ __('A certificate of yours was rejected. Products in halal categories without an approved certificate stay off sale until we approve a certificate, even on a new or corrected one. Renewing a certificate we already approved keeps its products on sale for up to 14 days.') }}
+            </p>
+        @endif
         @if ($editing !== null)
             <p class="mt-1 max-w-prose text-[13px] text-ink-soft">
-                {{ __('A renewal updates this same record, so its number and public history stay intact. It goes back for review once you send it, and the halal badge pauses until we approve it. Your products stay on sale for up to 14 days while we check it, unless we reject it. Sending it again unchanged does not restart the 14 days.') }}
+                {{ __('A renewal updates this same record, so its number and public history stay intact. It goes back for review once you send it, and the halal badge pauses until we approve it. Your products stay on sale for up to 14 days while we check it, unless we reject it. After a rejection, products in halal categories stay off sale until we approve a certificate. Sending it again unchanged does not restart the 14 days.') }}
             </p>
         @endif
 

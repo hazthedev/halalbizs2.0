@@ -50,6 +50,7 @@ class Store extends Model implements HasMedia
             'sst_registered' => 'boolean',
             'bank_details' => 'encrypted:array', // HB-G198
             'approved_at' => 'datetime',
+            'halal_grace_lost_at' => 'datetime',
             'commission_rate' => 'decimal:2',
             'rating_avg' => 'decimal:2',
             'service_rating_avg' => 'decimal:2',

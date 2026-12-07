@@ -44,6 +44,30 @@ class HalalCertificate extends Model implements HasMedia
      */
     protected $attributes = ['status' => CertificateStatus::Pending->value];
 
+    /**
+     * HB-GATE2 (HB-DEC-1204a ruling 1): a rejection costs the whole store its
+     * review grace until any of its certificates is approved. Kept here, on the
+     * status write itself, because seven paths write a status (admin review,
+     * seller form, WHIP link and sync): a rule at one call site is a rule at
+     * one call site.
+     */
+    protected static function booted(): void
+    {
+        static::saved(function (self $certificate) {
+            if (! $certificate->wasRecentlyCreated && ! $certificate->wasChanged('status')) {
+                return;
+            }
+
+            $lost = match ($certificate->status) {
+                CertificateStatus::Rejected => now(),
+                CertificateStatus::Approved => null,
+                default => false,
+            };
+
+            $lost !== false && Store::whereKey($certificate->store_id)->update(['halal_grace_lost_at' => $lost]);
+        });
+    }
+
     /*
      * status, reviewed_at, reviewed_by and review_note are deliberately NOT
      * fillable: approval is the whole trust proposition, so it moves only
