@@ -119,8 +119,10 @@ class ConfirmIpay88PaymentJob implements ShouldQueue
             // second charge. Record it, leave the order exactly as it is (no
             // status, paid_at or OrderPaid), and flag the row "Needs portal
             // refund" for a human. Nothing is refunded automatically.
-            // Expired orders keep the late-funds path below (refund recorded
-            // per cancelled sub-order).
+            // HB-PAY3 (HBT-03): an order the buyer cancelled before paying
+            // (Cancelled, a gateway tab left open) lands here too. Expired
+            // orders keep the late-funds path below (refund recorded per
+            // cancelled sub-order).
             if (! in_array($order->payment_status, [PaymentStatus::Pending, PaymentStatus::Expired], true)) {
                 $payment->update([...$settled, 'gateway_refund_ok' => false]);
                 Log::error('iPay88 payment settled on an order that is no longer awaiting payment — order left unchanged, refund owed in the iPay88 portal.', [

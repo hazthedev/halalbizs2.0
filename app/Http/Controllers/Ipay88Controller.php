@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Enums\GatewayPaymentStatus;
+use App\Enums\PaymentStatus;
 use App\Jobs\ConfirmIpay88PaymentJob;
 use App\Models\Order;
 use App\Models\Payment;
@@ -22,6 +23,7 @@ class Ipay88Controller extends Controller
     public function pay(Request $request, Order $order, Ipay88Service $ipay88)
     {
         abort_unless($order->user_id === $request->user()->id, 403);
+        abort_if($order->payment_status === PaymentStatus::Cancelled, response()->view('errors.404', ['reason' => __('This order was cancelled.')], 404));
         abort_unless($order->isAwaitingPayment(), 404);
 
         return $this->entry($order, $ipay88, [

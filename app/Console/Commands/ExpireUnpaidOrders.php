@@ -30,8 +30,14 @@ class ExpireUnpaidOrders extends Command
 
     public function handle(Ipay88Service $ipay88, OrderService $orderService): int
     {
+        // HB-PAY3 (HBT-03): a cancelled-before-payment order whose gateway
+        // attempt is still open gets the same final requery: a buyer who paid
+        // in a tab left open, with the callback lost, is flagged for a portal
+        // refund (ConfirmIpay88PaymentJob). Otherwise only the attempt closes.
         $expired = Order::where('payment_method', PaymentMethod::Ipay88)
-            ->where('payment_status', PaymentStatus::Pending)
+            ->where(fn ($q) => $q->where('payment_status', PaymentStatus::Pending)
+                ->orWhere(fn ($q) => $q->where('payment_status', PaymentStatus::Cancelled)
+                    ->whereHas('payments', fn ($p) => $p->where('status', GatewayPaymentStatus::Pending))))
             ->whereNotNull('expires_at')
             ->where('expires_at', '<=', now())
             ->with(['payments', 'subOrders'])
@@ -79,12 +85,20 @@ class ExpireUnpaidOrders extends Command
             // lock and re-assert, inside a transaction.
             $settled = DB::transaction(function () use ($order, $payment, $orderService) {
                 $fresh = Order::whereKey($order->id)->lockForUpdate()->first();
+                $payment?->refresh();
+
+                if ($fresh->payment_status === PaymentStatus::Cancelled) {
+                    // Already cancelled and released: close the open attempt only.
+                    if ($payment?->status === GatewayPaymentStatus::Pending) {
+                        $payment->update(['status' => GatewayPaymentStatus::Expired]);
+                    }
+
+                    return null;
+                }
 
                 if ($fresh->payment_status !== PaymentStatus::Pending) {
                     return false; // paid, or already expired by an overlapping run
                 }
-
-                $payment?->refresh();
 
                 if ($payment !== null && $payment->status !== GatewayPaymentStatus::Pending) {
                     return false;
@@ -101,6 +115,12 @@ class ExpireUnpaidOrders extends Command
 
                 return true;
             });
+
+            if ($settled === null) {
+                $this->info("Closed the open payment attempt of cancelled {$order->order_no}.");
+
+                continue;
+            }
 
             if (! $settled) {
                 $this->info("Skipped {$order->order_no} — it settled during the requery.");

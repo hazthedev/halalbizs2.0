@@ -12,7 +12,7 @@
             <h1 class="font-display text-xl font-bold">{{ __('Payment submitted') }}</h1>
             <p class="mt-2 text-sm text-ink-soft">{{ __('Return to the HalalBizs app — it checks the payment status itself and will show your order the moment it is confirmed.') }}</p>
         @else
-            <h1 class="font-display text-xl font-bold">{{ __('This order can no longer be paid here') }}</h1>
+            <h1 class="font-display text-xl font-bold">{{ $order->payment_status === \App\Enums\PaymentStatus::Cancelled ? __('This order was cancelled.') : __('This order can no longer be paid here') }}</h1>
             <p class="mt-2 text-sm text-ink-soft">{{ __('It was already paid, cancelled or has expired. Open the HalalBizs app to see its status.') }}</p>
         @endif
         <p class="mt-1 text-sm text-ink-soft">{{ __('Order') }} <span class="font-mono">{{ $order->order_no }}</span></p>
