@@ -173,6 +173,11 @@ it('Z21-01 a second real charge on a paid order leaves the order alone and is fl
         ->and($paid)->toBe(0)
         ->and(payReqNeedsRefundRefs($order))->toBe([$a2->ref_no])
         ->and(count($logs))->toBeGreaterThan(0);
+
+    // Reviewer: once settled in the portal the row says so, not a bare "—".
+    Livewire::actingAs(makeAdmin(User::factory()->create(['two_factor_method' => 'email'])))
+        ->test(Payments::class)->call('markRefundSettled', $a2->id, 'PR-1')
+        ->assertSee('Settled in portal');
 });
 
 // HBA-Z21-01 (admin path): Requery on a Failed row of an already paid order.
