@@ -176,6 +176,7 @@ HTML,
 <ul>
 <li>Bạn còn đơn hàng đang xử lý. Hãy chờ đến khi đơn hoàn tất, bị huỷ hoặc được hoàn tiền.</li>
 <li>Bạn bán hàng trên :brand và cửa hàng vẫn còn số dư. Hãy tất toán trước (rút tiền hoặc hoa hồng).</li>
+<li>Bạn bán hàng trên :brand và cửa hàng vẫn còn đơn đang mở. Hãy chờ đến khi mỗi đơn hoàn tất, bị huỷ hoặc được hoàn tiền, và mỗi đơn hoàn tất đã qua thời hạn trả hàng.</li>
 </ul>
 <h3>5. Những gì chúng tôi xoá</h3>
 <ul>

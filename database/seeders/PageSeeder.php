@@ -451,6 +451,7 @@ class PageSeeder extends Seeder
                 <ul>
                   <li>You have orders in progress. Wait until they are completed, cancelled or refunded.</li>
                   <li>You sell on {$brand} and your shop still has a balance. Settle it first (payout or commission).</li>
+                  <li>You sell on {$brand} and your shop still has open orders. Wait until each one is completed, cancelled or refunded, and each completed order is past its return window.</li>
                 </ul>
 
                 <h3>5. What we erase</h3>
@@ -502,6 +503,7 @@ class PageSeeder extends Seeder
                 <ul>
                   <li>Anda masih ada pesanan yang sedang diproses. Tunggu sehingga ia selesai, dibatalkan atau dibayar balik.</li>
                   <li>Anda menjual di {$brand} dan kedai anda masih ada baki. Selesaikan baki itu dahulu (pengeluaran atau komisen).</li>
+                  <li>Anda menjual di {$brand} dan kedai anda masih ada pesanan terbuka. Tunggu sehingga setiap pesanan selesai, dibatalkan atau dibayar balik, dan setiap pesanan yang selesai melepasi tempoh pemulangannya.</li>
                 </ul>
 
                 <h3>5. Apa yang kami padam</h3>
