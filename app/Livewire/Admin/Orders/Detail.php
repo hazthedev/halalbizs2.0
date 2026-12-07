@@ -3,11 +3,13 @@
 namespace App\Livewire\Admin\Orders;
 
 use App\Enums\ActorType;
+use App\Enums\PaymentStatus;
 use App\Enums\SubOrderStatus;
 use App\Models\SubOrder;
 use App\Services\OrderService;
 use App\Services\RefundService;
 use App\Services\SubOrderStatusService;
+use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Layout;
 use Livewire\Component;
 
@@ -19,9 +21,10 @@ use Livewire\Component;
  * - Force-cancel: any state the transition map allows into `cancelled`
  *   (pending_payment / confirmed / processing) via OrderService::cancel,
  *   which restocks atomically.
- * - Mark refunded: only from `return_requested` or `returned` per the
- *   transition map. The actual money moves in the iPay88 merchant portal,
- *   so the admin records the portal reference here.
+ * - Mark refunded: from `return_requested` or `returned`, and from `shipped`
+ *   when the order is paid (HBT-04: a parcel lost or never marked delivered).
+ *   The actual money moves in the iPay88 merchant portal, so the admin
+ *   records the portal reference here.
  */
 #[Layout('layouts.admin')]
 class Detail extends Component
@@ -62,10 +65,10 @@ class Detail extends Component
     /**
      * Mark refunded with the iPay88 portal reference.
      *
-     * Only `return_requested` and `returned` may enter `refunded` (transition
-     * map — a cancelled-after-payment case is deliberately NOT refundable here;
-     * it would need a map change first). GatewayPaymentStatus has no refunded
-     * case — the gateway record keeps its final status and the refund is
+     * Only `return_requested`, `returned` and a paid `shipped` may enter
+     * `refunded` (canRefund — a cancelled-after-payment case is deliberately
+     * NOT refundable here; it would need a map change first).
+     * GatewayPaymentStatus has no refunded case — the gateway record keeps its final status and the refund is
      * expressed as: order-level payment_status → refunded, the portal
      * reference stored on the payment's requery_result (surfaces in the
      * reconciliation grid), and the reference in the status-history note.
@@ -77,12 +80,6 @@ class Detail extends Component
             [],
             ['refundReference' => __('iPay88 portal reference')],
         );
-
-        if (! app(SubOrderStatusService::class)->canTransition($this->subOrder, SubOrderStatus::Refunded)) {
-            $this->dispatch('toast', message: __('Only return-requested or returned sub-orders can be marked refunded.'), type: 'error');
-
-            return;
-        }
 
         $reference = trim($this->refundReference);
 
@@ -96,13 +93,34 @@ class Detail extends Component
         // RefundService already does all of that correctly and already takes the
         // manual portal reference. Admin\Orders\Returns has always called it;
         // this screen was the one money path that went around it.
-        app(RefundService::class)->refund(
-            $this->subOrder,
-            (int) $this->subOrder->total_sen,
-            ActorType::Admin,
-            auth()->id(),
-            $reference,
-        );
+        //
+        // Decided on the LOCKED row: a seller marking a shipped parcel delivered
+        // at the same moment must not leave a refunded-but-delivered sub-order
+        // (RefundService moves the money even when the status change is skipped).
+        $refunded = DB::transaction(function () use ($reference) {
+            $locked = SubOrder::lockForUpdateWithOrder($this->subOrder)->first();
+
+            if (! $this->canRefund($locked)) {
+                return false;
+            }
+
+            app(RefundService::class)->refund(
+                $locked,
+                (int) $locked->total_sen,
+                ActorType::Admin,
+                auth()->id(),
+                $reference,
+            );
+
+            return true;
+        });
+
+        if (! $refunded) {
+            $this->refreshSubOrder();
+            $this->dispatch('toast', message: __('This sub-order can no longer be refunded from its current status.'), type: 'error');
+
+            return;
+        }
 
         $this->refreshSubOrder();
 
@@ -115,10 +133,21 @@ class Detail extends Component
 
         return view('livewire.admin.orders.detail', [
             'canForceCancel' => $statusService->canTransition($this->subOrder, SubOrderStatus::Cancelled),
-            'canMarkRefunded' => $statusService->canTransition($this->subOrder, SubOrderStatus::Refunded),
+            'canMarkRefunded' => $this->canRefund($this->subOrder),
             // "5.00" → "5", "5.50" → "5.5" for the commission line.
             'commissionRate' => rtrim(rtrim(number_format((float) $this->subOrder->commission_rate, 2, '.', ''), '0'), '.'),
         ])->title($this->subOrder->sub_order_no);
+    }
+
+    /**
+     * HBT-04: `shipped` → refunded only for a PAID order. A shipped COD order
+     * is not paid yet (COD settles on delivery), so there is nothing to refund.
+     */
+    private function canRefund(SubOrder $subOrder): bool
+    {
+        return app(SubOrderStatusService::class)->canTransition($subOrder, SubOrderStatus::Refunded)
+            && ($subOrder->status !== SubOrderStatus::Shipped
+                || $subOrder->order->payment_status === PaymentStatus::Paid);
     }
 
     private function refreshSubOrder(): void

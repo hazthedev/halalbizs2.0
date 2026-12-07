@@ -6,6 +6,7 @@ use App\Enums\ActorType;
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
 use App\Enums\SubOrderStatus;
+use App\Exceptions\InvalidTransitionException;
 use App\Livewire\Concerns\InteractsWithCart;
 use App\Models\Order;
 use App\Models\SubOrder;
@@ -86,13 +87,14 @@ class Orders extends Component
     {
         $subOrder = $this->ownedSubOrder($subOrderId);
 
-        if ($subOrder->status !== SubOrderStatus::Delivered) {
-            $this->dispatch('toast', message: __('This order is not marked delivered yet.'), type: 'error');
+        // HBT-05: the service decides on the locked row (delivered, no open return).
+        try {
+            app(OrderService::class)->confirmReceived($subOrder, auth()->id());
+        } catch (InvalidTransitionException) {
+            $this->dispatch('toast', message: __('Only a delivered order with no open return can be marked received.'), type: 'error');
 
             return;
         }
-
-        app(OrderService::class)->confirmReceived($subOrder, auth()->id());
 
         $this->dispatch('toast', message: __('Order completed — enjoy your purchase!'));
     }

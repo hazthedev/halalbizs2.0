@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Enums\ActorType;
 use App\Enums\SubOrderStatus;
+use App\Exceptions\InvalidTransitionException;
 use App\Models\SubOrder;
 use App\Services\SubOrderStatusService;
 use Illuminate\Console\Command;
@@ -23,8 +24,16 @@ class AutoCompleteDeliveredOrders extends Command
         SubOrder::where('status', SubOrderStatus::Delivered)
             ->whereNotNull('auto_complete_at')
             ->where('auto_complete_at', '<=', now())
-            ->each(function (SubOrder $subOrder) use ($statusService) {
-                $statusService->transition($subOrder, SubOrderStatus::Completed, ActorType::System, null, __('Auto-completed after the confirmation window'));
+            // eachById, not each: each() pages by OFFSET, and every row this
+            // completes leaves the result set, so a run over 1000 rows skipped some.
+            ->eachById(function (SubOrder $subOrder) use ($statusService) {
+                try {
+                    $statusService->transition($subOrder, SubOrderStatus::Completed, ActorType::System, null, __('Auto-completed after the confirmation window'), onlyFrom: [SubOrderStatus::Delivered]);
+                } catch (InvalidTransitionException) {
+                    // HBT-05: a return was filed after the batch read. The return decides.
+                    return;
+                }
+
                 $this->info("Completed {$subOrder->sub_order_no}.");
             });
 

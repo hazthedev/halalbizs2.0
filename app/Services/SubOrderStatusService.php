@@ -22,7 +22,9 @@ class SubOrderStatusService
         'pending_payment' => [SubOrderStatus::Confirmed, SubOrderStatus::Cancelled],
         'confirmed' => [SubOrderStatus::Processing, SubOrderStatus::Cancelled],
         'processing' => [SubOrderStatus::Shipped, SubOrderStatus::Cancelled],
-        'shipped' => [SubOrderStatus::Delivered],
+        // HBT-04: shipped → refunded is the admin's way out for a paid parcel
+        // that never arrives (Admin\Orders\Detail::markRefunded, via RefundService).
+        'shipped' => [SubOrderStatus::Delivered, SubOrderStatus::Refunded],
         'delivered' => [SubOrderStatus::Completed, SubOrderStatus::ReturnRequested],
         'completed' => [SubOrderStatus::ReturnRequested],
         'return_requested' => [SubOrderStatus::Returned, SubOrderStatus::Refunded, SubOrderStatus::Delivered, SubOrderStatus::Completed],
@@ -38,6 +40,7 @@ class SubOrderStatusService
         return in_array($to, self::TRANSITIONS[$subOrder->status->value], true);
     }
 
+    /** @param list<SubOrderStatus>|null $onlyFrom */
     public function transition(
         SubOrder $subOrder,
         SubOrderStatus $to,
@@ -45,8 +48,9 @@ class SubOrderStatusService
         ?int $actorId = null,
         ?string $note = null,
         ?Closure $after = null,
+        ?array $onlyFrom = null,
     ): SubOrder {
-        return DB::transaction(function () use ($subOrder, $to, $actorType, $actorId, $note, $after) {
+        return DB::transaction(function () use ($subOrder, $to, $actorType, $actorId, $note, $after, $onlyFrom) {
             // H2/M1 fix: re-fetch and lock the row FIRST, and validate/act on
             // THIS freshly-read status — never the caller's possibly-stale
             // in-memory copy. The buyer's confirmReceived() can race the hourly
@@ -65,7 +69,12 @@ class SubOrderStatusService
                 return $locked;
             }
 
-            if (! $this->canTransition($locked, $to)) {
+            // HBT-05: $onlyFrom narrows the map for one caller, checked on THIS
+            // locked row. return_requested → completed stays legal for the admin
+            // side-with-seller; the buyer and the auto-complete cron pass
+            // [Delivered], so a return filed after their own read wins.
+            if (! $this->canTransition($locked, $to)
+                || ($onlyFrom !== null && ! in_array($from, $onlyFrom, true))) {
                 throw new InvalidTransitionException(
                     "Invalid sub-order transition [{$from->value} → {$to->value}] on {$locked->sub_order_no}."
                 );
