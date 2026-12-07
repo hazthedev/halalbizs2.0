@@ -23,7 +23,10 @@ class Ipay88Controller extends Controller
     public function pay(Request $request, Order $order, Ipay88Service $ipay88)
     {
         abort_unless($order->user_id === $request->user()->id, 403);
-        abort_if($order->payment_status === PaymentStatus::Cancelled, response()->view('errors.404', ['reason' => __('This order was cancelled.')], 404));
+        // Not abort_if(..., response()->view(...)): that renders the 404 page on every pay request.
+        if ($order->payment_status === PaymentStatus::Cancelled) {
+            return response()->view('errors.404', ['reason' => __('This order was cancelled.')], 404);
+        }
         abort_unless($order->isAwaitingPayment(), 404);
 
         return $this->entry($order, $ipay88, [
