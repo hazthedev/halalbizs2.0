@@ -9,6 +9,8 @@ enum PaymentStatus: string
     case Failed = 'failed';
     case Expired = 'expired';
     case Refunded = 'refunded';
+    // HBT-03: the buyer (or the system) cancelled the order before paying.
+    case Cancelled = 'cancelled';
 
     public function label(): string
     {
@@ -18,6 +20,7 @@ enum PaymentStatus: string
             self::Failed => __('Failed'),
             self::Expired => __('Expired'),
             self::Refunded => __('Refunded'),
+            self::Cancelled => __('Cancelled'),
         };
     }
 }

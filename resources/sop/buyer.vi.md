@@ -96,7 +96,7 @@ Hướng dẫn này chỉ cách mua sắm trên HalalBizs: tìm sản phẩm hal
 ## 10. Đơn hàng và theo dõi
 
 1. Mở **Tài khoản của tôi > Đơn hàng**. Các thẻ: **Chờ thanh toán**, **Chờ giao hàng**, **Chờ nhận hàng**, **Hoàn tất**, **Đã huỷ**, **Đổi trả/Hoàn tiền**. Dùng **Tìm trong đơn hàng của bạn** để tìm một đơn. <!-- SHOT: Orders page tabs -->
-2. Ở **Chờ thanh toán**, chọn **Thanh toán ngay** để hoàn tất thanh toán hoặc **Huỷ đơn hàng** để huỷ cả đơn chưa thanh toán.
+2. Ở **Chờ thanh toán**, chọn **Thanh toán ngay** để hoàn tất thanh toán hoặc **Huỷ đơn hàng** để huỷ cả đơn chưa thanh toán. Đơn đã huỷ không thể thanh toán nữa. Nếu bạn vẫn thanh toán ở trang thanh toán còn mở, đơn vẫn bị huỷ và đội ngũ của chúng tôi hoàn lại khoản tiền đó.
 3. Phần của mỗi người bán trong một đơn là một đơn riêng. Chọn **Xem chi tiết** để mở. Bạn thấy lịch sử **Trạng thái đơn hàng**, sản phẩm, **Địa chỉ giao hàng**, **Tóm tắt đơn hàng** và **Phương thức thanh toán**.
 4. Khi người bán gửi hàng, trang hiện **Theo dõi vận chuyển** với đơn vị vận chuyển và mã vận đơn. Chọn **Sao chép mã vận đơn** nếu cần, hoặc **Theo dõi trên trang của đơn vị vận chuyển** để mở trang theo dõi của chính đơn vị đó.
 5. HalalBizs không tự hiển thị các mốc của đơn vị vận chuyển. Liên kết của đơn vị vận chuyển là cách để theo dõi bưu kiện.

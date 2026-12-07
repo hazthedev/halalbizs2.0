@@ -96,7 +96,7 @@ This guide shows how to shop on HalalBizs: find halal products, check certificat
 ## 10. Orders and tracking
 
 1. Open **My account > Orders**. Tabs: **To Pay**, **To Ship**, **To Receive**, **Completed**, **Cancelled**, **Return/Refund**. Use **Search your orders** to find one. <!-- SHOT: Orders page tabs -->
-2. On **To Pay**, select **Pay now** to finish payment or **Cancel order** to cancel the whole unpaid order.
+2. On **To Pay**, select **Pay now** to finish payment or **Cancel order** to cancel the whole unpaid order. A cancelled order can no longer be paid. If you still pay in a payment page you left open, the order stays cancelled and our team refunds that payment.
 3. Each seller's part of an order is its own order. Select **View details** to open it. You see **Order status** history, items, **Delivery address**, **Order summary** and **Payment method**.
 4. When the seller ships, the page shows **Tracking** with the courier and number. Select **Copy tracking number** if needed, or **Track on courier website** to open the courier's own tracking page.
 5. HalalBizs does not show courier checkpoints itself. The courier link is the way to follow a parcel.

@@ -93,15 +93,25 @@ class OrderService
      * payment, in ONE transaction (docs/06 §F: no partial cancel before
      * payment). The buyer's "cancel order" button and the API both call this;
      * each sub-order still goes through cancel() → the status service.
+     *
+     * HBT-03 (HBA-U01-02): the order itself leaves Pending too, so every pay
+     * path (isAwaitingPayment) refuses it, and a Success from a gateway tab
+     * left open takes ConfirmIpay88PaymentJob's "needs portal refund" path
+     * instead of marking it Paid. Only if still Pending under the lock: a
+     * payment that settled first wins and this cancels nothing.
      */
     public function cancelUnpaid(Order $order, ActorType $actor, ?int $actorId = null, ?string $reason = null): void
     {
         DB::transaction(function () use ($order, $actor, $actorId, $reason) {
-            Order::whereKey($order->id)->lockForUpdate()->first();
+            $locked = Order::whereKey($order->id)->lockForUpdate()->first();
             $pending = $order->subOrders()->where('status', SubOrderStatus::PendingPayment)->lockForUpdate()->get();
 
             foreach ($pending as $subOrder) {
                 $this->cancel($subOrder, $actor, $actorId, $reason);
+            }
+
+            if ($pending->isNotEmpty() && $locked->payment_status === PaymentStatus::Pending) {
+                $locked->update(['payment_status' => PaymentStatus::Cancelled]);
             }
         });
     }

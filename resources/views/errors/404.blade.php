@@ -4,9 +4,9 @@
 
 @section('code', '404')
 @section('title', __('Page not found.'))
-@section('message', $adminArea
+@section('message', $reason ?? ($adminArea
     ? __('This record or its file was not found. A document may not have been uploaded yet.')
-    : __('The link may be old, or the product may have been delisted — search for it instead.'))
+    : __('The link may be old, or the product may have been delisted — search for it instead.')))
 
 @section('actions')
 @if ($adminArea)
