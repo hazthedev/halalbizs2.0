@@ -371,7 +371,7 @@ test('B2 every illegal transition is refused', function () {
         'pending_payment' => ['confirmed', 'cancelled'],
         'confirmed' => ['processing', 'cancelled'],
         'processing' => ['shipped', 'cancelled'],
-        'shipped' => ['delivered'],
+        'shipped' => ['delivered', 'refunded'], // refunded: HBT-04 admin refund of a paid lost parcel
         'delivered' => ['completed', 'return_requested'],
         'completed' => ['return_requested'],
         'return_requested' => ['returned', 'refunded', 'delivered', 'completed'],

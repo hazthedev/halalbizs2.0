@@ -278,10 +278,23 @@ class OrderService
     /**
      * Buyer confirms receipt → completed (starts the payout clock; the
      * ledger hook arrives in M8 via the SubOrderStatusChanged event).
+     *
+     * HBT-05: only from `delivered`, read under the row lock. An open return
+     * always means `return_requested` (ReturnService files it and moves the
+     * status under one lock; side-with-seller closes it and moves back in one
+     * transaction), so this also refuses a sub-order with an open return.
+     * Throws InvalidTransitionException; a second tap finds it completed and
+     * no-ops.
      */
     public function confirmReceived(SubOrder $subOrder, int $buyerId): SubOrder
     {
-        return $this->statusService->transition($subOrder, SubOrderStatus::Completed, ActorType::Buyer, $buyerId);
+        return $this->statusService->transition(
+            $subOrder,
+            SubOrderStatus::Completed,
+            ActorType::Buyer,
+            $buyerId,
+            onlyFrom: [SubOrderStatus::Delivered],
+        );
     }
 
     private function restock(SubOrder $subOrder): void

@@ -4,6 +4,7 @@ namespace App\Livewire\Storefront\Account;
 
 use App\Enums\ActorType;
 use App\Enums\SubOrderStatus;
+use App\Exceptions\InvalidTransitionException;
 use App\Models\CancellationReason;
 use App\Models\ReturnReason;
 use App\Models\ReturnRequest;
@@ -81,13 +82,15 @@ class OrderDetail extends Component
     /** Buyer confirms receipt of a delivered order → completed. */
     public function confirmReceived(OrderService $orderService): void
     {
-        if ($this->subOrder->status !== SubOrderStatus::Delivered) {
-            $this->dispatch('toast', message: __('This order is not marked delivered yet.'), type: 'error');
+        // HBT-05: the service decides on the locked row (delivered, no open return).
+        try {
+            $orderService->confirmReceived($this->subOrder, auth()->id());
+        } catch (InvalidTransitionException) {
+            $this->loadSubOrder();
+            $this->dispatch('toast', message: __('Only a delivered order with no open return can be marked received.'), type: 'error');
 
             return;
         }
-
-        $orderService->confirmReceived($this->subOrder, auth()->id());
 
         $this->loadSubOrder();
 

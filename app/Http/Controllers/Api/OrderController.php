@@ -107,8 +107,9 @@ class OrderController extends Controller
 
         try {
             $orders->confirmReceived($row, $request->user()->id);
-        } catch (InvalidTransitionException $e) {
-            return $this->invalidTransition();
+        } catch (InvalidTransitionException) {
+            // HBT-05: not delivered, or a return is open.
+            return ApiResponse::error('invalid_transition', __('Only a delivered order with no open return can be marked received.'), 409);
         }
 
         return ApiResponse::ok($this->detail($row->fresh()));
