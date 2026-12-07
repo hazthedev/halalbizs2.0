@@ -112,6 +112,13 @@
                                     @elseif ($payment->gateway_refund_ok === true)
                                         <span class="mt-0.5 block text-[11px] font-sans text-ink-soft">{{ __('Gateway confirmed') }}</span>
                                     @endif
+                                @elseif ($payment->gateway_refund_ok === false)
+                                    {{-- HB-PAY2: a second charge on an order already settled —
+                                         nothing recorded as refunded yet, the whole amount is owed. --}}
+                                    <span class="text-[11px] font-sans font-medium text-danger">{{ __('Needs portal refund') }}</span>
+                                @elseif ($payment->gateway_refund_ok === true && in_array($payment->id, $settledInPortal, true))
+                                    {{-- HB-PAY2: that second charge, once a human settled it. --}}
+                                    <span class="text-[11px] font-sans text-ink-soft">{{ __('Settled in portal') }}</span>
                                 @else
                                     —
                                 @endif

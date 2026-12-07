@@ -74,6 +74,11 @@ class Payments extends Component
      */
     public function requery(int $paymentId): void
     {
+        // HB-PAY2: requery can now settle a payment and raise a money flag,
+        // so it repeats the route's guard the same way markRefundSettled does.
+        $user = auth()->user();
+        abort_unless($user?->hasRole('admin') && $user->can('orders.manage'), 403);
+
         $payment = Payment::query()->findOrFail($paymentId);
 
         if ($payment->gateway !== PaymentMethod::Ipay88
@@ -92,8 +97,16 @@ class Payments extends Component
 
         if ($result === '00') {
             ConfirmIpay88PaymentJob::dispatchSync($payment);
+            $payment->refresh();
 
-            $this->dispatch('toast', message: __('Confirmed — :ref is paid and its sub-orders moved to confirmed.', ['ref' => $payment->ref_no]));
+            // HB-PAY2: say what the job actually did. A second charge on an
+            // order already settled is flagged, not confirmed; a gateway that
+            // dropped out between the two requeries leaves the row Pending.
+            match (true) {
+                $payment->status !== GatewayPaymentStatus::Success => $this->dispatch('toast', message: __('Requery failed — could not reach iPay88. Try again shortly.'), type: 'error'),
+                $payment->gateway_refund_ok === false => $this->dispatch('toast', message: __('Paid at iPay88, but this order was already settled. The order is unchanged and :ref needs a portal refund.', ['ref' => $payment->ref_no]), type: 'error'),
+                default => $this->dispatch('toast', message: __('Confirmed — :ref is paid and its sub-orders moved to confirmed.', ['ref' => $payment->ref_no])),
+            };
 
             return;
         }
