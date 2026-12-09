@@ -1037,7 +1037,7 @@ Send either or both. Success **200** with the cart payload. Errors: 404 when the
 
 #### DELETE /cart/items/{variant}
 
-Auth: signed in · Path `variant` = variant id. Success **200** with the cart payload (also when the line was already gone).
+Auth: signed in · Path `variant` = variant id. Success **200** with the cart payload (also when the line was already gone). Errors: 404 when the variant id does not exist at all.
 
 #### POST /cart/select-all
 
@@ -1662,7 +1662,7 @@ Auth: seller · 20 ledger entries per page (`meta` paginates the ledger).
 }
 ```
 
-`open_payout` is the one payout in `requested` or `approved` status, else `null`. `payouts` is the latest 20 (not paged). Ledger `type`: `sale`, `commission`, `shipping`, `adjustment`, `payout`, `payout_reversal`, `cod_offset`, `boost`. Ledger `status`: `pending`, `available`, `paid_out`. Payout `status`: `requested`, `approved`, `paid`, `rejected`.
+`open_payout` is the one payout in `requested` or `approved` status, else `null`. `payouts` is the latest 20 (not paged). Ledger `type`: `sale`, `commission`, `shipping`, `adjustment`, `payout`, `payout_reversal`, `cod_offset`, `boost`, `settlement`. Ledger `status`: `pending`, `available`, `paid_out`. Payout `status`: `requested`, `approved`, `paid`, `rejected`.
 
 #### POST /seller/payouts
 
