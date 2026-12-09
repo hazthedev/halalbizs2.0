@@ -5,7 +5,9 @@ namespace App\Services;
 use App\Enums\StoreStatus;
 use App\Enums\SubOrderStatus;
 use App\Models\Review;
+use App\Models\SubOrder;
 use App\Models\User;
+use App\Settings\OrderSettings;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -27,6 +29,33 @@ class AccountDeletionService
         // Locking read: run it through deleteUnlessBlocked() (HB-G234).
         if ($user->is_superadmin && User::lockedSuperadminCount() <= 1) {
             return __('You are the last superadmin — make another admin a superadmin before deleting your account.');
+        }
+
+        // HB-DEL4 (HBA-Z22-01): the shop's own open orders, which hold money
+        // the ledger has not booked yet. Deleting closes the shop at once, so
+        // nobody could work them: paid buyers wait for the cron refund, a
+        // completion books sale or COD commission on a closed shop. Open =
+        // not Completed/Cancelled/Refunded (an unpaid online sub-order too:
+        // it can still be paid until orders:expire-unpaid cancels it; COD is
+        // placed straight to Confirmed), or Completed while a buyer can still
+        // return it (the ReturnService::canRequest window).
+        if ($user->store !== null) {
+            $openShopOrders = SubOrder::where('store_id', $user->store->id)
+                ->where(fn ($query) => $query
+                    ->whereNotIn('status', [SubOrderStatus::Completed, SubOrderStatus::Cancelled, SubOrderStatus::Refunded])
+                    ->orWhere(fn ($query) => $query
+                        ->where('status', SubOrderStatus::Completed)
+                        ->where(fn ($query) => $query
+                            ->where('return_closes_at', '>=', now())
+                            // NULL = delivered before the column existed: today's setting.
+                            ->orWhere(fn ($query) => $query
+                                ->whereNull('return_closes_at')
+                                ->where('delivered_at', '>=', now()->subDays(app(OrderSettings::class)->return_window_days))))))
+                ->count();
+
+            if ($openShopOrders > 0) {
+                return trans_choice('Your shop still has :count open order — wait until it is completed, cancelled or refunded and past its return window before deleting your account.|Your shop still has :count open orders — wait until they are completed, cancelled or refunded and past their return window before deleting your account.', $openShopOrders);
+            }
         }
 
         // Sellers must settle their ledger first — a non-zero balance is
