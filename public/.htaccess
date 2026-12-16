@@ -5,6 +5,20 @@
     Header unset X-Powered-By
 </IfModule>
 
+# HB-G180: product and shop images under /storage/ may be read cross-origin
+# by the two first-party origins only (the live site and the Muslim Hub web
+# app), never '*'. The request Origin is echoed back only on an exact match,
+# and only for /storage/ (the API's CORS stays in config/cors.php).
+<IfModule mod_setenvif.c>
+    SetEnvIf Origin "^https://(halalbizs\.com|hub\.weststar-globaltech\.com)$" HB_IMG_ORIGIN=$0
+    SetEnvIf Request_URI "^/(?!storage/)" !HB_IMG_ORIGIN
+    SetEnvIf Request_URI "^/storage/" HB_STORAGE
+</IfModule>
+<IfModule mod_headers.c>
+    Header set Access-Control-Allow-Origin "%{HB_IMG_ORIGIN}e" env=HB_IMG_ORIGIN
+    Header merge Vary Origin env=HB_STORAGE
+</IfModule>
+
 <IfModule mod_rewrite.c>
     <IfModule mod_negotiation.c>
         Options -MultiViews -Indexes

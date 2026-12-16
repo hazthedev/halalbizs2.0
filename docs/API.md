@@ -60,7 +60,7 @@ All paths in this guide are relative to the base URL. `GET /products` means `GET
 
 **Exception: the catalog product endpoints use Laravel's bare resource shape, not the envelope, on success.** `GET /products`, `GET /products/{product}`, `GET /products/{product}/related`, `GET /recommended` and `GET /search` answer `{"data": …}` (plus `links` and `meta` on the paginated two) with **no `ok` key**; `GET /categories` answers `{"data": [...]}`, also with no `ok`. Errors from these endpoints still use the `{"ok": false, "error": …}` envelope. A client should treat a 2xx as success and read `data`, and only rely on `ok` for errors. Details are in section 5 and on each endpoint.
 
-**CORS.** Browsers may call the API cross-origin only from `https://halalbizs.com` by default (`config/cors.php`; deployments can add origins with the `CORS_ALLOWED_ORIGINS` environment setting). Native apps send no `Origin` header, so CORS does not apply to them.
+**CORS.** Browsers may call the API cross-origin only from `https://halalbizs.com` and the Muslim Hub web app `https://hub.weststar-globaltech.com` by default (`config/cors.php`; deployments can replace the list with the `CORS_ALLOWED_ORIGINS` environment setting). Browsers can read `ETag`, `Retry-After`, `X-RateLimit-Limit` and `X-RateLimit-Remaining`. Images under `/storage/` carry `Access-Control-Allow-Origin` for those two origins only. Native apps send no `Origin` header, so CORS does not apply to them.
 
 **Request size.** The mobile endpoints set no custom body cap. Uploads have per-file limits listed on each endpoint. The web server's `post_max_size` still applies. **UNVERIFIED:** the production `post_max_size`/upload limits are server configuration, not in the repository.
 

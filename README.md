@@ -290,7 +290,11 @@ Coverage: `tests/Feature/Orders/CancelUnshippedOrdersTest.php`.
   `preload`. The `www` and plain-http 301s come from `.htaccess` and carry none.
 - **CORS** (HB-G180, `config/cors.php`): browser calls to `api/*` are allowed
   from `CORS_ALLOWED_ORIGINS` (comma separated, default
-  `https://halalbizs.com`). The phone app sends no Origin, so it is unaffected.
+  `https://halalbizs.com,https://hub.weststar-globaltech.com`, the Muslim Hub
+  web app). `ETag`, `Retry-After` and `X-RateLimit-Limit/Remaining` are exposed.
+  Images under `/storage/` echo `Access-Control-Allow-Origin` for those two
+  origins only (`public/.htaccess`, with `Vary: Origin`). The phone app sends
+  no Origin, so it is unaffected.
 - **Bare server IP** (HB-G244): a request whose Host is the server IP never
   reaches this app (LiteSpeed answers it from the server's default site), and
   `trustHosts()` in `bootstrap/app.php` refuses any Host outside the APP_URL
