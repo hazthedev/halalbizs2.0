@@ -106,6 +106,24 @@ it('does NOT restore a product the seller delisted themselves', function () {
     expect($sellerDelisted->fresh()->status)->toBe(ProductStatus::Delisted);
 });
 
+it('never puts a BANNED product back on sale, even with a stale watch stamp (HBT-14)', function () {
+    Notification::fake();
+
+    $cert = watchCert(['valid_to' => now()->subDay()->toDateString()]);
+    $product = watchProduct($cert);
+    $this->artisan('certificates:watch-expiry');
+
+    // Banned while the watch had it down; force the stamp back in case a
+    // future writer skips the saving hook that clears it.
+    $product->update(['status' => ProductStatus::Banned]);
+    Product::whereKey($product->id)->update(['halal_delisted_at' => now()]);
+
+    $cert->forceFill(['valid_to' => now()->addYear()->toDateString()])->save();
+    $this->artisan('certificates:watch-expiry')->assertSuccessful();
+
+    expect($product->fresh()->status)->toBe(ProductStatus::Banned);
+});
+
 it('nudges the seller inside the renewal window, exactly once', function () {
     Notification::fake();
 

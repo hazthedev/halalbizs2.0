@@ -9,7 +9,7 @@ use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
 /**
- * Moderation outcome (admin → store owner): approved / rejected / banned.
+ * Moderation outcome (admin → store owner): approved / rejected / banned / unbanned.
  * Mirrors SubOrderStatusNotification — short, verb-first, one action link.
  */
 class ProductModerationNotification extends Notification implements ShouldQueue
@@ -18,7 +18,7 @@ class ProductModerationNotification extends Notification implements ShouldQueue
 
     public function __construct(
         public Product $product,
-        public string $action, // approved | rejected | banned
+        public string $action, // approved | rejected | banned | unbanned
         public ?string $reason = null,
     ) {}
 
@@ -72,6 +72,7 @@ class ProductModerationNotification extends Notification implements ShouldQueue
             'approved' => [__('Product approved'), __('":name" passed review and is now live on the storefront.', ['name' => $name])],
             'rejected' => [__('Product rejected'), __('":name" did not pass review and moved back to your drafts. Fix the issue and resubmit.', ['name' => $name])],
             'banned' => [__('Product banned'), __('":name" was banned and removed from the storefront. Contact support if you believe this is a mistake.', ['name' => $name])],
+            'unbanned' => [__('Ban lifted'), __('":name" is no longer banned and is back in your drafts, not on sale. Review it and publish it again: it goes through the halal certificate check (and review, if approval is on) before it is live.', ['name' => $name])],
             default => [__('Product update'), __('":name" was updated by a moderator.', ['name' => $name])],
         };
     }

@@ -138,8 +138,10 @@
                                 <div class="flex items-center justify-end gap-1">
                                     <a href="{{ route('seller.products.edit', $product) }}" wire:navigate
                                        class="inline-flex min-h-11 items-center rounded-[var(--radius-control)] px-2 font-medium text-ink-soft hover:text-ink focus-visible:ring-2 focus-visible:ring-emerald">{{ __('Edit') }}</a>
-                                    <button type="button" wire:click="duplicate({{ $product->id }})" wire:loading.attr="disabled"
-                                            class="inline-flex min-h-11 items-center rounded-[var(--radius-control)] px-2 font-medium text-ink-soft hover:text-ink focus-visible:ring-2 focus-visible:ring-emerald">{{ __('Duplicate') }}</button>
+                                    @unless ($product->status === \App\Enums\ProductStatus::Banned)
+                                        <button type="button" wire:click="duplicate({{ $product->id }})" wire:loading.attr="disabled"
+                                                class="inline-flex min-h-11 items-center rounded-[var(--radius-control)] px-2 font-medium text-ink-soft hover:text-ink focus-visible:ring-2 focus-visible:ring-emerald">{{ __('Duplicate') }}</button>
+                                    @endunless
                                     @if ($product->status === \App\Enums\ProductStatus::Live)
                                         <a href="{{ route('seller.boosts', ['product' => $product->id]) }}" wire:navigate
                                            class="inline-flex min-h-11 items-center rounded-[var(--radius-control)] px-2 font-medium text-ink-soft hover:text-ink focus-visible:ring-2 focus-visible:ring-emerald">{{ __('Boost') }}</a>
