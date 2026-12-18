@@ -11,6 +11,7 @@ use App\Settings\ModerationSettings;
 use App\Settings\OrderSettings;
 use Database\Seeders\CurrencySeeder;
 use Database\Seeders\RoleSeeder;
+use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 use Spatie\Activitylog\Models\Activity;
 
@@ -117,6 +118,73 @@ test('iPay88 readiness is fail-closed until both credentials are saved', functio
         ->call('saveIpay88')
         ->assertSee('Sandbox configured')
         ->assertSee('Credentials are complete. Run the connection test before sandbox checkout testing.');
+});
+
+// ── Settings audit (HBA-U11-02) ─────────────────────────────────────────
+
+test('HBA-U11-02: each settings save writes one audit row naming the admin, with old and new of only the changed fields', function () {
+    test()->seed(CurrencySeeder::class); // saveGeneral validates display currencies against this table
+    $admin = systemAdmin();
+
+    Livewire::actingAs($admin)->test(Settings::class)
+        ->set('merchantCode', 'M99999')
+        ->set('merchantKey', 'hbt17-ipay-key-value')
+        ->set('sandbox', false)
+        ->call('saveIpay88')->assertHasNoErrors()
+        ->set('codMaxOrder', '99999.00')
+        ->call('saveCod')->assertHasNoErrors()
+        ->set('purchasingEnabled', false)
+        ->call('saveGeneral')->assertHasNoErrors();
+
+    expect(app(Ipay88Settings::class)->refresh()->merchant_code)->toBe('M99999'); // the saves landed
+
+    $rows = Activity::where('log_name', 'settings')->orderBy('id')->get();
+    expect($rows)->toHaveCount(3)
+        ->and($rows->pluck('causer_id')->unique()->all())->toBe([$admin->id])
+        ->and($rows->map(fn (Activity $a) => $a->attribute_changes->all())->all())->toBe([
+            ['old' => ['merchant_code' => '', 'merchant_key' => 'hidden', 'sandbox' => true], 'attributes' => ['merchant_code' => 'M99999', 'merchant_key' => 'changed', 'sandbox' => false]],
+            ['old' => ['max_order_sen' => 50000], 'attributes' => ['max_order_sen' => 9999900]],
+            ['old' => ['purchasing_enabled' => true], 'attributes' => ['purchasing_enabled' => false]],
+        ])
+        ->and(DB::table('activity_log')->get()->toJson())->not->toContain('hbt17-ipay-key-value');
+});
+
+test('HBA-U11-02: a settings save that changes nothing writes no audit row, blank secrets included', function () {
+    test()->seed(CurrencySeeder::class);
+    app(Ipay88Settings::class)->fill(['merchant_key' => 'hbt17-stored-key'])->save(); // a key is set; the form shows it blank
+    Activity::query()->delete();
+
+    $component = Livewire::actingAs(systemAdmin())->test(Settings::class);
+    foreach (['saveGeneral', 'saveOrder', 'saveCod', 'saveMobileApp', 'saveModeration', 'saveSecurity', 'saveTracking', 'saveIpay88'] as $save) {
+        $component->call($save)->assertHasNoErrors();
+    }
+
+    expect(Activity::where('log_name', 'settings')->count())->toBe(0);
+});
+
+test('HBA-U11-02: a save where only a secret changed records it as changed, never the value', function () {
+    $admin = systemAdmin();
+
+    Livewire::actingAs($admin)->test(Settings::class)
+        ->set('turnstileSecret', 'hbt17-turnstile-secret')
+        ->call('saveSecurity')->assertHasNoErrors();
+
+    expect(Activity::where('log_name', 'settings')->sole()->attribute_changes->all())
+        ->toBe(['old' => ['turnstile_secret' => 'hidden'], 'attributes' => ['turnstile_secret' => 'changed']])
+        ->and(DB::table('activity_log')->get()->toJson())->not->toContain('hbt17-turnstile-secret');
+});
+
+test('HBA-U11-02: a settings write outside the admin screen is logged with no causer', function () {
+    app(CodSettings::class)->fill(['enabled' => false])->save();
+
+    $row = Activity::where('log_name', 'settings')->sole();
+    expect($row->causer_id)->toBeNull()
+        ->and($row->attribute_changes['attributes'])->toBe(['enabled' => false]);
+
+    Livewire::actingAs(systemAdmin())->test(AuditLog::class)
+        ->set('subjectType', 'Settings')
+        ->assertSee('Cod Settings updated')
+        ->assertSee('System');
 });
 
 test('iPay88 connection test refuses to run without complete credentials', function () {
