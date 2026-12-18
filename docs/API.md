@@ -147,7 +147,7 @@ IPv6 clients are bucketed by their /64 prefix. The client address used is the co
 | Limiter | Limit | Key | Routes |
 |---|---|---|---|
 | `api` | 60 per minute | client IP | Every public read, `GET /config`, `POST /auth/two-factor`, `POST /auth/forgot-password`, and every signed-in route (including `/seller/*`). One shared bucket per IP, so all calls from one address share the 60 a minute. `POST /auth/login` and `POST /auth/register` do **not** use it. |
-| `api-login` | 4 buckets, all must pass: 5 per minute per email; 20 per hour per email; 5 per minute per (email, IP); 20 per hour per IP | email (lower-cased) and IP | `POST /auth/login`. Counts every attempt, successful ones too. |
+| `api-login` | 4 buckets, all must pass: 5 per minute per (email, IP); 20 per hour per (email, IP); 20 per hour per IP; 20 two-factor challenges per hour per email | email (lower-cased) and IP (IPv6 as its /64) | `POST /auth/login`. The first three count failed attempts only (any non-2xx answer); a successful login (200 or 202) does not count. The fourth counts only 202 answers (right password, 2FA or new-device code needed), so only someone who has the password can fill it; it caps 2FA code guessing at 20 challenges (5 codes each) an hour per account. Failures alone never block the account owner from another address. |
 | `api-register` | 5 per hour | IP | `POST /auth/register` |
 | `api-forgot` | 5 per hour | (email, IP) | `POST /auth/forgot-password` (also under `api`) |
 | `api-checkout` | 5 per hour | user id | `POST /checkout/place` |
