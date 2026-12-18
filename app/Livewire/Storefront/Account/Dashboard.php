@@ -7,6 +7,7 @@ use App\Enums\SubOrderStatus;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\SubOrder;
+use App\Services\WishlistService;
 use App\Support\DisplayTime;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
@@ -103,7 +104,7 @@ class Dashboard extends Component
 
     private function wishlistSaved(): int
     {
-        return (int) auth()->user()->wishlists()->count();
+        return app(WishlistService::class)->count(auth()->user());
     }
 
     // ── Chart 1: spend over time ────────────────────────────────────────
@@ -148,7 +149,7 @@ class Dashboard extends Component
             ->whereNotNull('paid_at')
             ->where('paid_at', '>=', $this->periodStart())
             ->toBase()
-            ->selectRaw("DATE_FORMAT(".DisplayTime::dayBucketSql('paid_at').", '%Y-%m') as month, SUM(grand_total_sen) as total")
+            ->selectRaw('DATE_FORMAT('.DisplayTime::dayBucketSql('paid_at').", '%Y-%m') as month, SUM(grand_total_sen) as total")
             ->groupBy('month')
             ->pluck('total', 'month')
             ->map(fn ($total) => (int) $total);

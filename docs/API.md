@@ -1318,13 +1318,13 @@ Errors: 422 `validation_failed` (for example "You can rate this order once it is
 
 #### GET /wishlist
 
-Auth: signed in. Saved products, newest saved first, as product cards. **Not paginated.** `{"ok": true, "data": [ …product cards… ]}`.
+Auth: signed in. Saved **live** products, newest saved first, as product cards (a saved product that stops being live is hidden, and comes back when it is live again). **Not paginated.** `{"ok": true, "data": [ …product cards… ]}`.
 
 #### POST /wishlist/{product}
 
 Auth: signed in · Path `product` = the product's numeric **id** (not the slug). Toggles: saves if not saved, removes if saved.
 
-Success **200** `{"ok": true, "data": {"wishlisted": true}}`. Errors: 404 when the product is not live **and** not already in the wishlist (a saved product that went offline can still be removed).
+Success **200** `{"ok": true, "data": {"wishlisted": true}}`. Errors: 404 `not_found` when the product is not live **and** not already in the wishlist (a saved product that went offline can still be removed), the same body as for a product that does not exist; 404 when `product` is not a whole number (for example `5abc`).
 
 ---
 

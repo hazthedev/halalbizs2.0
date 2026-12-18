@@ -19,9 +19,10 @@ class WishlistController extends Controller
 
     public function toggle(Request $request, Product $product, WishlistService $wishlist): JsonResponse
     {
-        // Only live products can be saved; an already-saved one can always be removed.
-        abort_unless($product->isLive() || in_array($product->id, $wishlist->ids($request->user()), true), 404);
+        // Only a live product can be saved (same 404 as a missing one); a saved one can always be removed.
+        $state = $wishlist->toggle($request->user(), $product);
+        abort_if($state === null, 404);
 
-        return ApiResponse::ok(['wishlisted' => $wishlist->toggle($request->user(), $product)]);
+        return ApiResponse::ok(['wishlisted' => $state]);
     }
 }
