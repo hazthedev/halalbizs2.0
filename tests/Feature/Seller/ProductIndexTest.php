@@ -239,3 +239,16 @@ test('product table delists two selected live rows', function () {
         ->call('bulkDelist')->assertSet('selected', []);
     expect($products->each->refresh()->pluck('status')->all())->toBe([ProductStatus::Delisted, ProductStatus::Delisted]);
 });
+
+test('HBT-14: a banned product cannot be duplicated back into a fresh draft', function () {
+    $seller = productIndexSeller();
+    $banned = productIndexOwnProduct($seller, ['status' => ProductStatus::Banned]);
+
+    Livewire::actingAs($seller)
+        ->test(Index::class)
+        ->assertDontSeeHtml('wire:click="duplicate('.$banned->id.')"')
+        ->call('duplicate', $banned->id)
+        ->assertDispatched('toast', message: __('This product is banned. Ask an admin to lift the ban.'));
+
+    expect(Product::query()->where('store_id', $seller->store->id)->count())->toBe(1);
+});

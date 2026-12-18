@@ -71,6 +71,12 @@ class Moderation extends Component
         return ['updated_at' => 'asc'];
     }
 
+    /** A switched tab also drops an open reason modal: its ids came from the other tab. */
+    public function updatedTab(): void
+    {
+        $this->cancelReject();
+    }
+
     public function resetFilters(): void
     {
         $this->reset('search', 'store', 'category', 'dateFrom', 'dateTo');
@@ -127,6 +133,11 @@ class Moderation extends Component
 
     public function confirmReject(): void
     {
+        // The modal is shared: a reason typed for a ban must never run as a reject (or the reverse).
+        if ($this->reasonFor !== 'reject') {
+            return;
+        }
+
         $this->validateReason();
 
         $reason = trim($this->rejectReason);
@@ -170,6 +181,10 @@ class Moderation extends Component
 
     public function confirmBan(): void
     {
+        if ($this->reasonFor !== 'ban') {
+            return;
+        }
+
         $this->validateReason();
 
         $reason = trim($this->rejectReason);

@@ -10,6 +10,7 @@ use App\Models\AttributeValue;
 use App\Models\Brand;
 use App\Models\Category;
 use App\Models\Product;
+use App\Models\Store;
 use App\Models\User;
 use App\Notifications\ProductModerationNotification;
 use App\Services\CartService;
@@ -552,4 +553,114 @@ test('moderation table sorts safely, combines search with filters, shows the cou
         ->call('bulkApprove')->assertSet('selected', []);
 
     expect($a->fresh()->status)->toBe(ProductStatus::Live)->and($b->fresh()->status)->toBe(ProductStatus::Live);
+});
+
+test('HBT-14 gate: the shared reason modal runs only the action it was opened for', function () {
+    Notification::fake();
+
+    $pending = catalogPendingProduct();
+    $live = Product::factory()->create(['status' => ProductStatus::Live]);
+
+    // Reject opened, ban confirmed: nothing is banned.
+    Livewire::actingAs(catalogAdmin())
+        ->test(ModerationComponent::class)
+        ->call('startReject', $pending->id)
+        ->set('rejectReason', 'Blurry photos, re-shoot please.')
+        ->call('confirmBan')
+        ->assertSet('reasonFor', 'reject');
+
+    // Ban opened (pending or live), reject confirmed: nothing is rejected.
+    Livewire::actingAs(catalogAdmin())
+        ->test(ModerationComponent::class)
+        ->call('startBan', $pending->id)
+        ->set('rejectReason', 'Not halal.')
+        ->call('confirmReject')
+        ->call('startBan', $live->id)
+        ->set('rejectReason', 'Not halal.')
+        ->call('confirmReject');
+
+    expect($pending->fresh()->status)->toBe(ProductStatus::PendingReview)
+        ->and($live->fresh()->status)->toBe(ProductStatus::Live);
+    Notification::assertNothingSent();
+});
+
+test('HBT-14 gate: switching tab drops the selection and any open reason modal', function () {
+    Notification::fake();
+
+    $pending = catalogPendingProduct();
+
+    Livewire::actingAs(catalogAdmin())
+        ->test(ModerationComponent::class)
+        ->set('selected', [(string) $pending->id])
+        ->call('startBulkBan')
+        ->assertSet('rejectOpen', true)
+        ->set('tab', 'live')
+        ->assertSet('selected', [])
+        ->assertSet('rejectOpen', false)
+        ->assertSet('rejectIds', [])
+        ->set('rejectReason', 'Not halal.')
+        ->call('confirmBan')
+        ->call('startBulkBan')
+        ->assertSet('rejectOpen', false);
+
+    expect($pending->fresh()->status)->toBe(ProductStatus::PendingReview);
+    Notification::assertNothingSent();
+});
+
+test('HBT-14 gate: two admins on one product: one ban, one unban, one notice each, reject wins over a late ban', function () {
+    Notification::fake();
+
+    $live = Product::factory()->create(['status' => ProductStatus::Live]);
+    $pending = catalogPendingProduct();
+
+    $first = Livewire::actingAs(catalogAdmin())->test(ModerationComponent::class)->set('tab', 'live')
+        ->call('startBan', $live->id)->set('rejectReason', 'Counterfeit logo.');
+    $second = Livewire::actingAs(catalogAdmin())->test(ModerationComponent::class)->set('tab', 'live')
+        ->call('startBan', $live->id)->set('rejectReason', 'Counterfeit logo.');
+    $first->call('confirmBan');
+    $second->call('confirmBan')->assertDispatched('toast', message: __('Nothing to ban.'));
+
+    $first->call('unban', $live->id);
+    $second->call('unban', $live->id)->assertDispatched('toast', message: __('Nothing to unban.'));
+
+    // Admin A opens Ban on a pending row; admin B rejects it first: A's ban skips the draft.
+    $banner = Livewire::actingAs(catalogAdmin())->test(ModerationComponent::class)
+        ->call('startBan', $pending->id)->set('rejectReason', 'Not halal.');
+    Livewire::actingAs(catalogAdmin())->test(ModerationComponent::class)
+        ->call('startReject', $pending->id)->set('rejectReason', 'Fix the photos.')->call('confirmReject');
+    $banner->call('confirmBan')->assertDispatched('toast', message: __('Nothing to ban.'));
+
+    expect($live->fresh()->status)->toBe(ProductStatus::Draft)
+        ->and($pending->fresh()->status)->toBe(ProductStatus::Draft);
+
+    $actions = fn (Product $p) => Notification::sent($p->store->user, ProductModerationNotification::class)
+        ->map(fn ($n) => $n->action)->sort()->values()->all();
+    expect($actions($live))->toBe(['banned', 'unbanned'])
+        ->and($actions($pending))->toBe(['rejected']);
+
+    // Unban is logged against the acting admin, like the ban.
+    $log = Activity::query()->where('subject_type', $live->getMorphClass())->where('subject_id', $live->id)
+        ->latest('id')->first();
+    expect($log->causer_id)->not->toBeNull()
+        ->and($log->attribute_changes['attributes']['status'])->toBe('draft');
+});
+
+test('HBT-14 gate: the ban reason is escaped in the mail and shown escaped in the seller notifications', function () {
+    (new RoleSeeder)->run();
+    $owner = User::factory()->create();
+    $owner->assignRole('seller');
+    $product = Product::factory()->create([
+        'status' => ProductStatus::Banned,
+        'store_id' => Store::factory()->approved()->create(['user_id' => $owner->id])->id,
+    ]);
+    $reason = '<script>alert(1)</script> [click](https://evil.example)';
+
+    $html = (string) (new ProductModerationNotification($product, 'banned', $reason))->toMail($owner)->render();
+    expect($html)->not->toContain('<script>alert(1)</script>')
+        ->and($html)->toContain('&lt;script&gt;');
+
+    $owner->notify(new ProductModerationNotification($product, 'banned', $reason));
+    $page = $this->actingAs($owner)->get(route('seller.notifications'))->assertOk()->getContent();
+    expect($page)->toContain(e(__('Reason: :reason', ['reason' => $reason])))
+        ->and($page)->not->toContain('<script>alert(1)</script>');
 });

@@ -178,7 +178,7 @@
                                 <td class="px-3 py-2 text-right">
                                     <button type="button" wire:click="unban({{ $product->id }})"
                                             wire:confirm="{{ __('Lift the ban on ":name"? It goes back to the seller\'s drafts; the seller must publish it again.', ['name' => $product->getTranslation('name', 'en')]) }}"
-                                            class="inline-flex min-h-11 items-center rounded-[var(--radius-control)] px-2 font-medium text-ink-soft hover:text-ink focus-visible:ring-2 focus-visible:ring-emerald">{{ __('Lift ban') }}</button>
+                                            class="inline-flex min-h-11 items-center whitespace-nowrap rounded-[var(--radius-control)] px-2 font-medium text-ink-soft hover:text-ink focus-visible:ring-2 focus-visible:ring-emerald">{{ __('Lift ban') }}</button>
                                 </td>
                             </tr>
                         @endforeach
