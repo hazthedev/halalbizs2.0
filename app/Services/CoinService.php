@@ -335,28 +335,32 @@ class CoinService
      * and is capped at the wallet balance (never goes negative). Returns the
      * net coins applied.
      */
-    public function adminAdjust(User $user, int $coins, string $reason): int
+    public function adminAdjust(User $user, int $coins, string $reason, ?User $admin = null): int
     {
         if (! $this->enabled() || $coins === 0) {
             return 0;
         }
 
-        return DB::transaction(function () use ($user, $coins, $reason) {
+        return DB::transaction(function () use ($user, $coins, $reason, $admin) {
             $wallet = $this->lockWallet($this->walletFor($user)->id);
 
             if ($coins > 0) {
                 $this->creditLocked($wallet, $coins, CoinTransactionType::Adjustment, null, $reason);
+                $applied = $coins;
+            } else {
+                $applied = -min(abs($coins), (int) $wallet->balance);
 
-                return $coins;
+                if ($applied < 0) {
+                    $this->consumeLocked($wallet, -$applied, CoinTransactionType::Adjustment, null, $reason, null);
+                }
             }
 
-            $clawback = min(abs($coins), (int) $wallet->balance);
+            // Coin rows have no actor column: the audit log keeps who did it (HB-DEC-1204a).
+            activity('coins')->causedBy($admin)->performedOn($user)
+                ->withProperties(['requested' => $coins, 'applied' => $applied, 'reason' => $reason])
+                ->log('coins adjusted by admin');
 
-            if ($clawback > 0) {
-                $this->consumeLocked($wallet, $clawback, CoinTransactionType::Adjustment, null, $reason, null);
-            }
-
-            return -$clawback;
+            return $applied;
         });
     }
 

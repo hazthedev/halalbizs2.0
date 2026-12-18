@@ -50,8 +50,14 @@ class Commission extends Component
         );
 
         $settings = app(CommissionSettings::class);
+        $old = $settings->discount_basis;
         $settings->discount_basis = $this->discountBasis;
         $settings->save();
+
+        // HB-DEC-1204a: a commission change records the acting admin, like the global rate.
+        activity('commission')->causedBy(auth()->user())
+            ->withProperties(['old' => $old, 'new' => $this->discountBasis])
+            ->log('commission basis changed');
 
         $this->dispatch('toast', message: __('Commission basis saved — applies to orders completed from now on.'));
     }

@@ -144,7 +144,14 @@ class Categories extends Component
                 'position' => (int) (Category::query()->where('parent_id', $this->parentId)->max('position') ?? -1) + 1,
             ]);
 
-        $category->commission_rate = trim($this->commissionRate) === '' ? null : $this->commissionRate;
+        $rate = trim($this->commissionRate) === '' ? null : $this->commissionRate;
+
+        // Loose != on purpose: '7.5' equals '7.50', null (inherit) differs from '0'.
+        if ($rate != $category->commission_rate) {
+            $this->authorize('finance.manage'); // HB-DEC-1204a: a commission change is finance-only
+        }
+
+        $category->commission_rate = $rate;
         $category->requires_halal_certificate = $this->requiresHalalCertificate === '' ? null : (bool) (int) $this->requiresHalalCertificate;
         $category->is_active = $this->isActive;
 

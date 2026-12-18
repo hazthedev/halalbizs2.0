@@ -21,6 +21,8 @@ use Livewire\Component;
  * Store detail (docs/08 §B) — stats, suspend/reinstate with reason,
  * per-store commission override, document re-verification, storefront link.
  * Status and commission changes are activity-logged via Store's LogsActivity.
+ * The page is sellers.manage; commission and settlement also need
+ * finance.manage (HB-DEC-1204a ruling 7).
  */
 #[Layout('layouts.admin')]
 class StoreDetail extends Component
@@ -111,6 +113,8 @@ class StoreDetail extends Component
 
     public function saveCommission(): void
     {
+        $this->authorize('finance.manage');
+
         $this->validate([
             'commissionRate' => ['nullable', 'numeric', 'min:0', 'max:100'],
         ], [
@@ -134,10 +138,13 @@ class StoreDetail extends Component
     /** "Seller paid us": admin records a bank transfer against COD commission owed. */
     public function recordSettlement(LedgerService $ledger): void
     {
+        $this->authorize('finance.manage');
+
         $this->validate([
             'settleAmount' => ['required', 'string'],
             'settleReference' => ['required', 'string', 'max:100'],
-            'settleNote' => ['nullable', 'string', 'max:500'],
+            // ref + note share the 255-char ledger description (HBA-U04-05)
+            'settleNote' => ['nullable', 'string', 'max:120'],
         ]);
 
         $amountSen = RinggitInput::toSen($this->settleAmount);
@@ -149,7 +156,7 @@ class StoreDetail extends Component
         }
 
         try {
-            $ledger->recordSettlement($this->store, $amountSen, $this->settleReference, $this->settleNote ?: null);
+            $ledger->recordSettlement($this->store, $amountSen, $this->settleReference, $this->settleNote ?: null, auth()->user());
         } catch (CheckoutException $e) {
             $this->addError('settleAmount', $e->getMessage());
 
