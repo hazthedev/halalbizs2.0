@@ -20,6 +20,7 @@ use App\Livewire\Admin\Sellers\StoreDetail;
 use App\Livewire\Admin\System\Staff;
 use App\Livewire\Storefront\Auth\Login;
 use App\Models\Category;
+use App\Models\FlashSale;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\Store;
@@ -88,10 +89,10 @@ function apGrid(): array
         ],
         'cms.manage' => [
             'admin.content.banners', 'admin.content.home-sections', 'admin.content.pages',
-            'admin.content.theme', 'admin.live.index', 'admin.content.flash-sales',
+            'admin.content.theme', 'admin.live.index',
             'admin.support.articles', 'admin.support.tickets',
         ],
-        'vouchers.manage' => ['admin.content.vouchers'],
+        'vouchers.manage' => ['admin.content.vouchers', 'admin.content.flash-sales'],
         'localization.manage' => ['admin.localization'],
         'settings.manage' => [
             'admin.system.settings', 'admin.system.staff', 'admin.system.audit',
@@ -376,6 +377,20 @@ test('QA11: a revoked permission kills an in-flight admin snapshot (moderation a
 
     expect($response->getStatusCode())->toBe(403)
         ->and($product->fresh()->status)->toBe(ProductStatus::PendingReview);
+});
+
+test('QA11b: a cms.manage admin without vouchers.manage cannot drive a flash-sales snapshot', function () {
+    $sale = FlashSale::create(['title' => '12.12', 'starts_at' => now(), 'ends_at' => now()->addDay(), 'is_active' => true]);
+
+    // Rendered by an admin who holds both, replayed by a cms.manage-only admin.
+    $html = test()->actingAs(apAdmin(['cms.manage', 'vouchers.manage']))->get(route('admin.content.flash-sales'))->getContent();
+    $snapshot = apSnapshot($html, 'admin.content.flash-sales');
+
+    test()->actingAs(apAdmin(['cms.manage']));
+    $response = apReplay($snapshot, 'toggleActive', [$sale->id]);
+
+    expect($response->getStatusCode())->toBe(403)
+        ->and($sale->fresh()->is_active)->toBeTrue();
 });
 
 test('QA12: a buyer replaying a leaked admin snapshot cannot moderate a product', function () {

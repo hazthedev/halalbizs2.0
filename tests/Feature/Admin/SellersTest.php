@@ -1,6 +1,8 @@
 <?php
 
 use App\Enums\DocumentStatus;
+use App\Enums\LedgerEntryStatus;
+use App\Enums\LedgerEntryType;
 use App\Enums\StoreStatus;
 use App\Livewire\Admin\Sellers\Applications;
 use App\Livewire\Admin\Sellers\StoreDetail;
@@ -10,10 +12,12 @@ use App\Models\StoreDocument;
 use App\Models\User;
 use App\Notifications\SellerApplicationDecision;
 use App\Notifications\StoreSuspended;
+use App\Services\LedgerService;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
+use Spatie\Activitylog\Models\Activity;
 
 beforeEach(function () {
     $this->seed(RoleSeeder::class);
@@ -224,4 +228,100 @@ test('the commission override saves, clears and validates the range', function (
         ->assertHasNoErrors();
 
     expect($store->fresh()->commission_rate)->toBeNull();
+});
+
+// HBT-07 (HB-DEC-1204a ruling 7): commission and settlement are finance-only.
+
+function sellersOnlyAdmin(): User
+{
+    $user = User::factory()->create(['two_factor_method' => 'email']);
+    $user->assignRole('admin');
+    $user->syncPermissions(['sellers.manage']);
+
+    return $user->fresh();
+}
+
+function owingStore(int $sen = 5000): Store
+{
+    $store = Store::factory()->approved()->create(['commission_rate' => '10.00']);
+    $store->ledgerEntries()->create(['type' => LedgerEntryType::Commission, 'amount_sen' => -$sen, 'status' => LedgerEntryStatus::Available, 'description' => 'debt']);
+
+    return $store;
+}
+
+test('a sellers.manage-only admin opens the store page but sees no commission or settlement form', function () {
+    $store = owingStore();
+
+    $this->actingAs(sellersOnlyAdmin())->get(route('admin.sellers.stores.show', $store))
+        ->assertOk()
+        ->assertSee('Suspend store')
+        ->assertDontSee('Save override')
+        ->assertDontSee('Record settlement');
+});
+
+test('a sellers.manage-only admin cannot save a store commission rate', function () {
+    $store = owingStore();
+
+    Livewire::actingAs(sellersOnlyAdmin())
+        ->test(StoreDetail::class, ['store' => $store])
+        ->set('commissionRate', '0')
+        ->call('saveCommission')
+        ->assertForbidden();
+
+    expect($store->fresh()->commission_rate)->toBe('10.00');
+});
+
+test('a sellers.manage-only admin cannot record a settlement', function () {
+    $store = owingStore(5000);
+
+    Livewire::actingAs(sellersOnlyAdmin())
+        ->test(StoreDetail::class, ['store' => $store])
+        ->set('settleAmount', '50.00')->set('settleReference', 'TX1')
+        ->call('recordSettlement')
+        ->assertForbidden();
+
+    expect($store->ledgerEntries()->where('type', LedgerEntryType::Settlement)->exists())->toBeFalse();
+});
+
+test('a settlement records the acting admin in the activity log', function () {
+    $store = owingStore(5000);
+    $admin = sellersAdmin();
+
+    Livewire::actingAs($admin)
+        ->test(StoreDetail::class, ['store' => $store])
+        ->set('settleAmount', '30.00')->set('settleReference', 'TX7')
+        ->call('recordSettlement')
+        ->assertHasNoErrors();
+
+    $log = Activity::query()->where('log_name', 'ledger')->sole();
+
+    expect($log->causer_id)->toBe($admin->id)
+        ->and($log->subject_id)->toBe($store->id)
+        ->and($log->properties['amount_sen'])->toBe(3000)
+        ->and($log->properties['reference'])->toBe('TX7');
+});
+
+test('a settlement note longer than the ledger description fits is a validation error, not a 500', function () {
+    $store = owingStore(5000);
+
+    Livewire::actingAs(sellersAdmin())
+        ->test(StoreDetail::class, ['store' => $store])
+        ->set('settleAmount', '30.00')->set('settleReference', str_repeat('R', 100))->set('settleNote', str_repeat('n', 121))
+        ->call('recordSettlement')
+        ->assertHasErrors(['settleNote' => 'max']);
+});
+
+test('a superadmin with no section grants still saves commission and records a settlement', function () {
+    $store = owingStore(5000);
+    $super = User::factory()->create(['two_factor_method' => 'email']);
+    $super->assignRole('admin');
+    $super->forceFill(['is_superadmin' => true])->save();
+
+    Livewire::actingAs($super->fresh())
+        ->test(StoreDetail::class, ['store' => $store])
+        ->set('commissionRate', '8')->call('saveCommission')->assertHasNoErrors()
+        ->set('settleAmount', '50.00')->set('settleReference', 'TX2')->call('recordSettlement')->assertHasNoErrors();
+
+    expect($store->fresh()->commission_rate)->toBe('8.00')
+        ->and(app(LedgerService::class)->owedSen($store))->toBe(0);
 });

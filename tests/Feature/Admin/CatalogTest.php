@@ -70,6 +70,30 @@ test('admin can create a root and a child category with en name and generated sl
         ->and($child->getTranslation('name', 'en'))->toBe('Snacks');
 });
 
+test('a products.moderate admin without finance.manage edits a category but cannot change its commission rate', function () {
+    (new RoleSeeder)->run();
+    $moderator = User::factory()->create(['two_factor_method' => 'email']);
+    $moderator->assignRole('admin');
+    $moderator->syncPermissions(['products.moderate']);
+    $category = Category::factory()->create(['commission_rate' => '6.00']);
+
+    $page = Livewire::actingAs($moderator->fresh())->test(CategoriesComponent::class)
+        ->call('edit', $category->id)
+        ->assertDontSee('Commission rate (%)')
+        ->set('name.en', 'Renamed')
+        ->call('save')
+        ->assertHasNoErrors();
+
+    expect($category->fresh()->getTranslation('name', 'en'))->toBe('Renamed');
+
+    $page->call('edit', $category->id)
+        ->set('commissionRate', '0')
+        ->call('save')
+        ->assertForbidden();
+
+    expect($category->fresh()->commission_rate)->toBe('6.00');
+});
+
 test('adding a child under a depth-3 category is rejected', function () {
     $admin = catalogAdmin();
 

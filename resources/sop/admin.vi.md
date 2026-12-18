@@ -35,7 +35,7 @@ Mọi danh sách hoạt động giống nhau: ô tìm kiếm và bộ lọc ở 
 6. **Sellers > Stores** liệt kê mọi cửa hàng. Tìm theo tên cửa hàng hoặc email chủ, lọc theo trạng thái và sắp xếp theo tiêu đề cột. Mở một cửa hàng để xem **Live products**, **Sub-orders**, **GMV (completed)**.
 7. Để đình chỉ, viết **Suspension reason (emailed to the owner)** rồi chọn **Suspend store**. Cửa hàng rời khỏi trang công khai. **Reinstate store** đưa nó trở lại.
    Khi người bán tự xóa tài khoản (chỉ được khi số dư sổ cái bằng 0), cửa hàng tự động bị đình chỉ với lý do "Owner account deleted." Cửa hàng, sản phẩm, giấy tờ, sổ cái và chứng nhận được giữ làm hồ sơ. Đừng khôi phục cửa hàng: không ai có thể đăng nhập làm chủ của nó. Những trang hiện tên của tài khoản đã xóa sẽ hiện **Deleted user** (Người dùng đã xóa).
-8. **Record settlement**: khi người bán đang nợ tiền chuyển khoản trả, nhập **Amount (RM)**, **Bank reference** và ghi chú, rồi chọn **Record settlement**.
+8. **Record settlement**: khi người bán đang nợ tiền chuyển khoản trả, nhập **Amount (RM)**, **Bank reference** và ghi chú (tối đa 120 ký tự), rồi chọn **Record settlement**. Chỉ admin có quyền `finance.manage` mới thấy form này và thẻ **Commission override**; chỉ với `sellers.manage` bạn vẫn mở được cửa hàng, đình chỉ và khôi phục nó. Mỗi lần ghi nhận thanh toán được ghi vào **System > Audit log** cùng admin đã ghi.
 9. **Buyers**: tìm theo tên hoặc email, lọc theo trạng thái, sắp xếp theo tiêu đề cột, mở một người mua và dùng **Suspend account** (kèm lý do) hoặc **Unsuspend account**.
 
 ## 4. Duyệt chứng nhận halal
@@ -63,7 +63,7 @@ Mọi danh sách hoạt động giống nhau: ô tìm kiếm và bộ lọc ở 
 2. Ở **Global default rate** gõ **Rate (%)** và chọn **Save rate**.
 3. Ở **Commission basis** chọn cơ sở tính hoa hồng và chọn **Save basis**. Áp dụng cho đơn hoàn tất từ lúc này trở đi.
 4. Dùng **Effective-rate tester**: chọn một **Store** và một **Category** để xem mức một đơn mới sẽ tính.
-5. Mức theo danh mục đặt ở **Catalog > Categories** (**Commission rate (%)**, để trống là kế thừa). Mức theo cửa hàng đặt ở **Sellers > Stores > (cửa hàng) > Commission override** với **Save override**.
+5. Mức theo danh mục đặt ở **Catalog > Categories** (**Commission rate (%)**, để trống là kế thừa). Mức theo cửa hàng đặt ở **Sellers > Stores > (cửa hàng) > Commission override** với **Save override**. Đổi bất kỳ mức hoa hồng nào cần quyền `finance.manage`: không có quyền này thì ô mức bị ẩn, còn các chỉnh sửa danh mục khác vẫn làm được với `products.moderate`.
 6. Đổi mức chỉ ảnh hưởng đơn mới. Đơn đã đặt giữ mức của nó.
 7. Người bán thấy mức của mình trên form **Become a seller** và trong **Shop settings** ("10% trên mỗi đơn bán", hoặc một khoảng "tùy theo danh mục"), và ở mỗi trang đơn hàng ("Platform commission rate"). Mỗi lần đổi mức toàn sàn hoặc mức danh mục được ghi vào **System > Audit log** với mức cũ và mức mới.
 
@@ -107,13 +107,13 @@ Mọi danh sách hoạt động giống nhau: ô tìm kiếm và bộ lọc ở 
 4. **Scheduled layouts**: **New scheduled layout** (ví dụ Ramadan) với **Starts at** và **Ends at**. Bố cục tự bật và tự quay về bố cục thường ngày khi kết thúc.
 5. **Content > Pages**: **Add page** cho điều khoản, FAQ và các trang tương tự. Đặt **Slug**, tiêu đề và nội dung theo ngôn ngữ, tiêu đề và mô tả tìm kiếm, **Share picture**, **Show a link to this page in the website footer** và **Published**. Trang hệ thống giữ slug. Trang điều khoản, bảo mật và xóa tài khoản (delete-account) luôn được xuất bản: trang thanh toán liên kết tới hai trang đầu, trang ứng dụng trên cửa hàng liên kết tới delete-account.
 6. **Footer & contact**: cập nhật **Email**, **Phone**, **WhatsApp**, **Address** và các liên kết mạng xã hội, rồi **Save contact**.
-7. **Content > Flash sales**: nhập **Title**, **Starts**, **Ends**, chọn **Create flash sale**, rồi **Add deal** với giá **Promo RM**, **Qty** và giới hạn **Per buyer**.
+7. **Content > Flash sales** (cần quyền `vouchers.manage`, giống **Content > Vouchers**): nhập **Title**, **Starts**, **Ends**, chọn **Create flash sale**, rồi **Add deal** với giá **Promo RM**, **Qty** và giới hạn **Per buyer**.
 8. **Support > Help articles** và **Support > Tickets**: trả lời bằng **Send reply**, **Mark urgent** / **Mark normal**, **Close ticket**, **Reopen ticket**. Ticket còn có bộ lọc **Category**: chọn **Privacy request** để xem nhật ký yêu cầu quyền riêng tư, hoặc **Report a listing** cho báo cáo của người mua. Menu **Catalog > Halal wording** liệt kê sản phẩm ghi halal ở tên hoặc mô tả nhưng chưa có chứng chỉ được duyệt còn hiệu lực; chỉ để xem xét, không chặn gì. Danh sách ticket và bài viết trợ giúp có ô tìm kiếm, tiêu đề cột có thể sắp xếp và **Rows per page** ở góc trên bên phải bảng; bài viết trợ giúp còn lọc được theo danh mục.
 9. **System > Localization**: bật hoặc tắt ngôn ngữ và đặt tiền tệ và tỉ giá (chỉ để hiển thị, tiền thu vẫn bằng MYR). Với mỗi loại tiền, nhập **Rate** và **Margin %**, rồi chọn **Save rate**.
 
 ## 11. Cài đặt xu và voucher
 
-1. **Finance > Loyalty Coins**: hiện **Coins in circulation** và **Balance** cùng **Lifetime** của từng người mua. Chọn **Adjust**, nhập **Coins (+ grant / − clawback)** và **Reason**, rồi chọn **Apply**. Lý do được ghi lại.
+1. **Finance > Loyalty Coins**: hiện **Coins in circulation** và **Balance** cùng **Lifetime** của từng người mua. Chọn **Adjust**, nhập **Coins (+ grant / − clawback)** và **Reason**, rồi chọn **Apply**. Lý do và admin đã thực hiện được ghi vào **System > Audit log**.
 2. Quy tắc tích và dùng xu (xu trên mỗi RM, giá trị quy đổi, mức tối đa mỗi đơn, số tháng hết hạn, thưởng điểm danh và giải quay) không nằm trên màn hình nào. Đội kỹ thuật đặt chúng trong cấu hình ứng dụng. Trên bản live hiện tại: 1 xu cho mỗi RM1 trọn vẹn của đơn đã hoàn tất, 1 xu = giảm 1 sen, tối đa RM50 bằng xu mỗi đơn, xu hết hạn 12 tháng sau khi nhận (người mua nhận một lời nhắc 30 ngày trước đó), và điểm danh hằng ngày được 5, 5, 10, 10, 15, 15 và 30 xu theo chuỗi 7 ngày.
 3. **Content > Vouchers** (voucher của sàn): chọn **Add voucher**. Nhập **Code** (lưu dạng chữ hoa), **Type** (số tiền, phần trăm, miễn phí vận chuyển), **Maximum discount (RM)**, **Minimum spend (RM)**, **Quota**, **Per-user limit**, **Starts at**, **Ends at** và **Active**. Chọn **Create voucher** hoặc **Save voucher**. Danh sách voucher có ô tìm kiếm theo mã, tiêu đề cột có thể sắp xếp và chân bảng cho số dòng mỗi trang.
 4. Người mua dùng được một voucher của sàn, một voucher của cửa hàng và một voucher miễn phí vận chuyển cho mỗi đơn. Người bán tự tạo voucher cửa hàng.

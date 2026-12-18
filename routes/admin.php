@@ -64,7 +64,6 @@ Route::middleware('can:cms.manage')->group(function () {
     Route::get('/content/preview', Admin\Content\Preview::class)->name('content.preview');
     Route::get('/content/history', Admin\Content\History::class)->name('content.history');
     Route::get('/live', Admin\Live\Index::class)->name('live.index'); // M2.4
-    Route::get('/content/flash-sales', Admin\Content\FlashSales::class)->name('content.flash-sales');
     Route::get('/support/articles', Admin\Support\Articles::class)->name('support.articles');
     Route::get('/support/articles/create', Admin\Support\Articles\Form::class)->name('support.articles.create');
     Route::get('/support/articles/{article}/edit', Admin\Support\Articles\Form::class)->name('support.articles.edit');
@@ -77,6 +76,7 @@ Route::middleware('can:vouchers.manage')->group(function () {
     Route::get('/content/vouchers', Admin\Content\Vouchers::class)->name('content.vouchers');
     Route::get('/content/vouchers/create', Admin\Content\Vouchers\Form::class)->name('content.vouchers.create');
     Route::get('/content/vouchers/{voucher}/edit', Admin\Content\Vouchers\Form::class)->name('content.vouchers.edit');
+    Route::get('/content/flash-sales', Admin\Content\FlashSales::class)->name('content.flash-sales'); // HB-DEC-1204a: promo prices are vouchers.manage
 });
 
 Route::middleware('can:localization.manage')->group(function () {
