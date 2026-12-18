@@ -125,7 +125,9 @@ class RefundService
             //    sub-order totals, so cap cumulative cash at grand_total. (The seller
             //    reversal above still uses the full sub-order amount — the platform,
             //    not the seller, funded that discount.)
-            $payment = $subOrder->order->payment;
+            //    HBT-23: book it on the attempt that was paid, not the newest
+            //    one; no paid attempt (COD not yet delivered): newest, as before.
+            $payment = $subOrder->order->paidPayment ?? $subOrder->order->payment;
 
             if ($payment !== null) {
                 // C11: the order-level cap alone is a CUMULATIVE ceiling, not an
