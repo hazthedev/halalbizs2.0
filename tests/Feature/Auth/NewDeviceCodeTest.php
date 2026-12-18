@@ -16,6 +16,7 @@ use App\Settings\SecuritySettings;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\RateLimiter;
 use Laravel\Socialite\Contracts\Provider;
 use Laravel\Socialite\Facades\Socialite;
 use Livewire\Livewire;
@@ -193,6 +194,28 @@ test('the app login asks a new-device seller for the emailed code', function () 
 
     expect($seller->knownDevices()->count())->toBe(2);
     Notification::assertNotSentTo($seller, NewDeviceLoginNotification::class);
+});
+
+test('the app new-device code counts against the same per-account budget as 2FA codes', function () {
+    $seller = newDevUser('seller');
+    newDevKnowOther($seller);
+
+    // 20 wrong second-factor codes already spent this hour (web or app).
+    foreach (range(1, 20) as $miss) {
+        RateLimiter::hit('two-factor-user:'.$seller->id, 3600);
+    }
+
+    $res = $this->postJson('/api/v1/auth/login', [
+        'email' => $seller->email, 'password' => 'password', 'device_name' => 'phone',
+    ])->assertStatus(202);
+
+    $this->postJson('/api/v1/auth/two-factor', [
+        'challenge' => $res->json('data.two_factor.challenge'),
+        'code' => newDevLatestCode($seller),
+        'device_name' => 'phone',
+    ])->assertStatus(429)->assertJsonPath('error.code', 'throttled');
+
+    expect($seller->tokens()->count())->toBe(0);
 });
 
 test('google sign-in holds a new-device seller at the code page', function () {
