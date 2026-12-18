@@ -6,6 +6,7 @@ use App\Enums\PaymentMethod;
 use App\Enums\VoucherScope;
 use App\Enums\VoucherType;
 use App\Exceptions\CheckoutException;
+use App\Exceptions\TotalChangedException;
 use App\Models\Address;
 use App\Models\Voucher;
 use App\Services\CartService;
@@ -20,6 +21,7 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\RateLimiter;
 use Livewire\Attributes\Layout;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 
 /**
@@ -59,6 +61,12 @@ class Checkout extends Component
 
     /** @var array<int|string, string> note to the seller, keyed by store_id */
     public array $sellerNotes = [];
+
+    /** The grand total last rendered (HBA-U01-01). Set by the server only (render(), and placeOrder() on a refusal); Locked so the browser cannot change it. */
+    #[Locked]
+    public ?int $seenTotalSen = null;
+
+    public ?string $totalChangedError = null;
 
     public function mount(): void
     {
@@ -212,6 +220,8 @@ class Checkout extends Component
             RateLimiter::hit($throttleKey, 3600);
         }
 
+        $this->totalChangedError = null;
+
         try {
             $order = $checkout->place(
                 auth()->user(),
@@ -222,7 +232,15 @@ class Checkout extends Component
                 $sellerNotes,
                 $this->appliedShippingCode,
                 $this->requestedCoins(),
+                expectedTotalSen: $this->seenTotalSen,
             );
+        } catch (TotalChangedException $e) {
+            // Stays on the page (not a fading toast) beside the refreshed total
+            // the re-render paints; the next click confirms that total.
+            $this->totalChangedError = $e->getMessage();
+            $this->seenTotalSen = $e->newTotalSen; // the total the alert names; render() drops the alert once it moves
+
+            return;
         } catch (CheckoutException $e) {
             // Surface the human reason; the re-render that follows refreshes
             // every total against live stock, voucher, and settings state.
@@ -269,6 +287,12 @@ class Checkout extends Component
 
             $this->voucherError = $message;
         }
+
+        if ($this->seenTotalSen !== $quote->grandTotalSen) {
+            $this->totalChangedError = null;
+        }
+
+        $this->seenTotalSen = $quote->grandTotalSen;
 
         if ($quote->paymentMethod !== PaymentMethod::tryFrom($this->paymentMethod)) {
             $this->paymentMethod = $quote->paymentMethod?->value ?? '';

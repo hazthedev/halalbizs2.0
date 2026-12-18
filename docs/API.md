@@ -106,6 +106,7 @@ Authorization: Bearer <your-token>
    - the user is a **superadmin, admin or seller** with no two-factor set up, who signs in from a **new device** (a device the account has not been seen on; the very first device never asks). The challenge is then always an emailed code.
 5. `POST /auth/two-factor` with `challenge` (the UUID), `code`, `device_name`. On success: **200** with `{"token", "user"}`.
 6. Challenge rules: it lives **10 minutes**; **5 wrong codes** end it (then log in again); it works **once**. A wrong code is 422 `validation_failed` with `fields.code`; an expired, used up or unknown challenge is 422 with `fields.challenge`. TOTP codes cannot be reused within about two minutes.
+   Account rule: **20 wrong codes per hour per account**, counted across every challenge and shared with the website's two-factor step (a new challenge does not reset it). Past that, `POST /auth/two-factor` answers **429** `throttled` with `Retry-After`, even for the right code (the code is not checked), and the challenge ends. A right code resets the count. Requests with an unknown or expired challenge never count.
 7. There is no separate "resend code" endpoint. Calling `POST /auth/login` again with correct credentials starts a new challenge and, for the `email` method, mails a new code (subject to the login rate limits).
 
 Both `POST /auth/login` and `POST /auth/two-factor` are public (no bearer token needed).
@@ -140,14 +141,15 @@ Seller refusals (403 envelopes, from `SellerApi`):
 
 ## 3. Rate limits
 
-Limits are Laravel named rate limiters. Counters are per limiter and key, so web-site and API failures do not add up. Over the limit the server answers **429** with the `throttled` envelope (below) and Laravel's standard headers (`Retry-After`, `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`). Back off for `Retry-After` seconds.
+Limits are Laravel named rate limiters. Counters are per limiter and key, so web-site and API failures do not add up, except wrong two-factor codes (`two-factor-user`, one counter per account for both). Over the limit the server answers **429** with the `throttled` envelope (below) and Laravel's standard headers (`Retry-After`, `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`). Back off for `Retry-After` seconds.
 
 IPv6 clients are bucketed by their /64 prefix. The client address used is the connecting address (the app trusts forwarded headers only from loopback).
 
 | Limiter | Limit | Key | Routes |
 |---|---|---|---|
 | `api` | 60 per minute | client IP | Every public read, `GET /config`, `POST /auth/two-factor`, `POST /auth/forgot-password`, and every signed-in route (including `/seller/*`). One shared bucket per IP, so all calls from one address share the 60 a minute. `POST /auth/login` and `POST /auth/register` do **not** use it. |
-| `api-login` | 4 buckets, all must pass: 5 per minute per (email, IP); 20 per hour per (email, IP); 20 per hour per IP; 20 two-factor challenges per hour per email | email (lower-cased) and IP (IPv6 as its /64) | `POST /auth/login`. The first three count failed attempts only (any non-2xx answer); a successful login (200 or 202) does not count. The fourth counts only 202 answers (right password, 2FA or new-device code needed), so only someone who has the password can fill it; it caps 2FA code guessing at 20 challenges (5 codes each) an hour per account. Failures alone never block the account owner from another address. |
+| manual (`two-factor-user`) | 20 wrong codes per hour | user id (the challenge's account; one counter shared with the website's two-factor step) | `POST /auth/two-factor`. Checked before the code; over the limit the answer is 429 `throttled` with `Retry-After` (seconds until this account counter resets) and the challenge ends. The `X-RateLimit-*` headers on that answer belong to the per-IP `api` limiter, not to this counter: use `Retry-After`. Only wrong codes count; a right code clears the counter. An unknown or expired challenge counts against no account. |
+| `api-login` | 4 buckets, all must pass: 5 per minute per (email, IP); 20 per hour per (email, IP); 20 per hour per IP; 20 two-factor challenges per hour per email | email (lower-cased) and IP (IPv6 as its /64) | `POST /auth/login`. The first three count failed attempts only (any non-2xx answer); a successful login (200 or 202) does not count. The fourth counts only 202 answers (right password, 2FA or new-device code needed), so only someone who has the password can fill it; it caps 2FA challenges at 20 an hour per account; wrong codes themselves are capped by `two-factor-user` (above). Failures alone never block the account owner from another address. |
 | `api-register` | 5 per hour | IP | `POST /auth/register` |
 | `api-forgot` | 5 per hour | (email, IP) | `POST /auth/forgot-password` (also under `api`) |
 | `api-checkout` | 5 per hour | user id | `POST /checkout/place` |
@@ -224,6 +226,7 @@ Every failure of a `/api/*` request is returned as the envelope, whatever the ca
 | `throttled` | 429 | Rate limit hit. | all throttled routes |
 | `too_many_attempts` | 429 | Product question limit (3 per minute). | `POST /products/{product}/questions` |
 | `purchasing_disabled` | 409 | The marketplace has switched buying off. | cart/checkout services |
+| `total_changed` | 409 | The order total differs from the `expected_total_sen` the app sent. Nothing was placed; the error object carries `total_sen`, the new grand total. | `POST /checkout/place` |
 | `checkout_failed` | 409 | Checkout refused (stock, store on holiday, empty selection, COD limit or open-COD cap, voucher or coin problem, total not above zero, and so on). On `POST /checkout/place`, when selected lines cannot be bought, `fields` is keyed by **variant id** with the reason. | `POST /checkout/place`, `/checkout/quote` |
 | `email_unverified` | 403 | Verify the email first. | checkout, all `/seller/*` |
 | `store_suspended` | 403 | The seller's store is suspended. | all `/seller/*` |
@@ -521,13 +524,13 @@ Errors: 422 `validation_failed` with `fields.email` for wrong credentials or a s
 
 #### POST /auth/two-factor
 
-Auth: public · Limiter: `api`
+Auth: public · Limiter: `api` and `two-factor-user` (20 wrong codes per hour per account, shared with the website)
 
 Body: `challenge` (required, UUID from the 202 answer), `code` (required string), `device_name` (required, max 100).
 
 Success **200**: same as login (`token`, `user`).
 
-Errors: 422 with `fields.code` (wrong code, or code already used) or `fields.challenge` (expired, exhausted, unknown). 429.
+Errors: 422 with `fields.code` (wrong code, or code already used) or `fields.challenge` (expired, exhausted, unknown). 429 `throttled` with `Retry-After`: the account had 20 wrong codes in the last hour (web and app together); the code was not checked and the challenge is gone, log in again after `Retry-After` seconds.
 
 #### POST /auth/forgot-password
 
@@ -1137,6 +1140,7 @@ Body:
 | `shop_code` | string | no | max 64; shop voucher code |
 | `coins` | integer | no | 0 or more; coins to spend |
 | `seller_notes` | object | no | keys are **store ids**, values are notes (max 500 characters): `{"77": "Please pack separately"}` |
+| `expected_total_sen` | integer | no | the `grand_total_sen` the app last showed (from `POST /checkout/quote`). When sent and the total computed while placing differs (up or down: a flash allocation ran out, a deal ended, a price, shipping or coin balance changed), nothing is placed and the answer is 409 `total_changed`. Leave it out to skip the check (the behaviour before this field existed). The charge always comes from the server's computation, never from this value. |
 
 Success **201**:
 
@@ -1167,6 +1171,10 @@ Errors:
   { "ok": false, "error": { "code": "checkout_failed", "message": "Some selected items can no longer be bought.", "fields": { "5501": ["An item in your cart is no longer available."] } } }
   ```
 - 409 `purchasing_disabled`: buying is off.
+- 409 `total_changed`: `expected_total_sen` was sent and the order total is now different. Nothing was placed (no order, stock, voucher or coin change; the cart is untouched). `total_sen` is the new grand total; show it to the buyer and place again with `expected_total_sen` set to it:
+  ```json
+  { "ok": false, "error": { "code": "total_changed", "message": "The total changed to RM 105.00 after you opened checkout. Check it and place your order again.", "total_sen": 10500 } }
+  ```
 - 422: field validation, or an invalid `Idempotency-Key`.
 - 429: more than 5 placements per hour.
 

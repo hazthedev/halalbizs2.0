@@ -5,6 +5,7 @@ namespace App\Http\Api;
 use App\Exceptions\BuyerActionException;
 use App\Exceptions\CheckoutException;
 use App\Exceptions\PurchasingDisabledException;
+use App\Exceptions\TotalChangedException;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -62,10 +63,11 @@ final class ApiResponse
     /**
      * @param  array<string, array<int, string>>|null  $fields
      * @param  array<string, string>  $headers
+     * @param  array<string, mixed>  $extra  more keys on the error object (e.g. total_sen)
      */
-    public static function error(string $code, string $message, int $status, ?array $fields = null, array $headers = []): JsonResponse
+    public static function error(string $code, string $message, int $status, ?array $fields = null, array $headers = [], array $extra = []): JsonResponse
     {
-        $error = ['code' => $code, 'message' => $message];
+        $error = ['code' => $code, 'message' => $message] + $extra;
 
         if ($fields !== null) {
             $error['fields'] = $fields;
@@ -87,6 +89,7 @@ final class ApiResponse
             $e instanceof ModelNotFoundException, $e instanceof NotFoundHttpException => self::error('not_found', __('Not found.'), 404),
             $e instanceof ThrottleRequestsException => self::error('throttled', __('Too many requests. Try again shortly.'), 429, null, $e->getHeaders()),
             $e instanceof PurchasingDisabledException => self::error('purchasing_disabled', $e->getMessage(), 409),
+            $e instanceof TotalChangedException => self::error('total_changed', $e->getMessage(), 409, extra: ['total_sen' => $e->newTotalSen]),
             $e instanceof CheckoutException => self::error('checkout_failed', $e->getMessage(), 409),
             // Cart/Return/Review services refuse with a buyer-safe message; a plain IAE stays a 500.
             $e instanceof BuyerActionException => self::error('validation_failed', $e->getMessage(), 422),

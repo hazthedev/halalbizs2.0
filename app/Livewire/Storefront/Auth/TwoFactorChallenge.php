@@ -61,7 +61,8 @@ class TwoFactorChallenge extends Component
         // misses (OtpService), but Totp::verify accepts any guess forever and
         // TwoFactorVerifier's replay memo only records a code once it has
         // ALREADY verified. 20/hour matches the broad buckets in Login::login().
-        $userKey = 'two-factor-user:'.$user->id;
+        // The app's POST /auth/two-factor spends the same bucket.
+        $userKey = TwoFactorVerifier::accountKey($user);
 
         if (RateLimiter::tooManyAttempts($throttleKey, 5)) {
             $this->addError('code', __('Too many attempts. Try again in :seconds seconds.', [
@@ -71,7 +72,7 @@ class TwoFactorChallenge extends Component
             return;
         }
 
-        if (RateLimiter::tooManyAttempts($userKey, 20)) {
+        if (RateLimiter::tooManyAttempts($userKey, TwoFactorVerifier::ACCOUNT_MAX_MISSES)) {
             // Don't just refuse — end the parked challenge. Otherwise whoever
             // holds the stolen password keeps this screen open indefinitely and
             // simply waits out each window; sending them back to /login puts
@@ -84,7 +85,7 @@ class TwoFactorChallenge extends Component
 
         if (! $this->attemptVerification($user)) {
             RateLimiter::hit($throttleKey);
-            RateLimiter::hit($userKey, 3600);
+            RateLimiter::hit($userKey, TwoFactorVerifier::ACCOUNT_MISS_DECAY_SECONDS);
 
             return;
         }
