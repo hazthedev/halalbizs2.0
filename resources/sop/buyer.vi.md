@@ -76,7 +76,7 @@ Hướng dẫn này chỉ cách mua sắm trên HalalBizs: tìm sản phẩm hal
 
 ## 8. Mua theo nhóm
 
-1. Ở sản phẩm có ưu đãi nhóm, bạn thấy **Mua theo nhóm**. Chọn **Tạo một nhóm** để mở nhóm, hoặc **Tham gia** một nhóm đang mở.
+1. Ở sản phẩm có ưu đãi nhóm, bạn thấy **Mua theo nhóm**. Chọn **Tạo một nhóm** để mở nhóm, hoặc **Tham gia** một nhóm đang mở. Bạn cần xác minh địa chỉ email để tạo hoặc tham gia nhóm. Mỗi ưu đãi bạn chỉ ở trong một nhóm: khi nhóm của bạn đang mở hoặc đã mở khoá, hoặc khi bạn đã mua với giá nhóm, bạn không thể tạo hay tham gia nhóm khác của ưu đãi đó.
 2. Sau khi tạo, chọn **Sao chép** để chép liên kết nhóm và chia sẻ. Trang cho biết đã có bao nhiêu người tham gia (ví dụ "2 of 3 joined") và khi nào nhóm hết hạn.
 3. Khi nhóm đủ người, trang báo **Unlocked!** Chọn **Mua ngay với giá nhóm**, thêm sản phẩm vào giỏ và thanh toán.
 4. Nếu nhóm không đủ người đúng hạn, hãy tạo nhóm mới từ trang sản phẩm.

@@ -22,9 +22,17 @@ use Illuminate\Support\Str;
  * Group-buy / share-to-unlock (M2.6). Refund-free: joining a team is free, the
  * team unlocks when target_size members join, and the group price applies at
  * checkout only for members of an UNLOCKED, unexpired team. All headcount and
- * redemption mutations happen under a team/member lockForUpdate (Hard Rule 3),
- * extending the canonical checkout lock order to
- * variants → flash → vouchers → wallet → group-buy.
+ * redemption mutations happen under a team/member lockForUpdate (Hard Rule 3).
+ *
+ * Group-buy locks, in order (HBA-U08-02 gate):
+ * - checkout: variants → flash → group-buy (one join query: the buyer's member
+ *   rows, then their teams, then their deals) → vouchers → wallet;
+ * - joinTeam: team → deal; startTeam: deal → the new team (no one else can
+ *   hold a row that does not exist yet);
+ * - cancel (releaseSeat): order → sub-order → variant + flash (restock) →
+ *   member rows; full refund: order → sub-order → member rows.
+ * Team-before-deal matches checkout's plan. A different plan could still
+ * meet join or start in a deadlock, so both retry like checkout does.
  */
 class GroupBuyService
 {
@@ -76,7 +84,7 @@ class GroupBuyService
             $this->addMemberLocked($locked, $user);
 
             return $locked->fresh();
-        });
+        }, attempts: 3);
     }
 
     /** Join an existing forming team (idempotent for an existing member). */
@@ -94,7 +102,7 @@ class GroupBuyService
             $this->ensureSeatFreeLocked($user, $locked->group_buy_id, $locked->id);
 
             return $this->addMemberLocked($locked, $user);
-        });
+        }, attempts: 3);
     }
 
     /**
@@ -217,8 +225,8 @@ class GroupBuyService
      * at most one seat per deal: refused while they are in a forming
      * (unexpired) or unlocked team on it, or bought on it. A team that expired
      * unfilled does not count, so they may try again. The deal row lock
-     * serialises two tabs joining two teams of one deal. Lock order inside
-     * group-buy: team (join only) then deal.
+     * serialises two tabs joining two teams of one deal (see the class
+     * comment for the lock order).
      */
     private function ensureSeatFreeLocked(User $user, int $dealId, ?int $joiningTeamId = null): void
     {

@@ -1,9 +1,11 @@
 <?php
 
+use App\Enums\ActorType;
 use App\Enums\GroupBuyMemberStatus;
 use App\Enums\GroupBuyStatus;
 use App\Enums\GroupBuyTeamStatus;
 use App\Enums\PaymentMethod;
+use App\Enums\SubOrderStatus;
 use App\Exceptions\CheckoutException;
 use App\Livewire\Storefront\Checkout;
 use App\Livewire\Storefront\GroupBuy\Panel;
@@ -12,11 +14,13 @@ use App\Models\Address;
 use App\Models\GroupBuy;
 use App\Models\GroupBuyMember;
 use App\Models\GroupBuyTeam;
+use App\Models\OrderItem;
 use App\Models\Product;
 use App\Models\User;
 use App\Services\CartService;
 use App\Services\CheckoutService;
 use App\Services\GroupBuyService;
+use App\Services\OrderService;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Support\Facades\RateLimiter;
 use Livewire\Livewire;
@@ -296,4 +300,47 @@ test('HBA-U08-02: checkout gives the group price once per deal even with a secon
     $second = app(CheckoutService::class)->place($buyer, $address, PaymentMethod::Cod);
 
     expect($second->subOrders->first()->items->first()->unit_price_sen)->toBe(10_000);
+});
+
+test('HBA-U08-02 gate: cancel then rebuy leaves one live team-price unit, and no second team', function () {
+    [$buyer, $address] = gbBuyer();
+    $deal = gbDeal(6000, 2);
+    $svc = app(GroupBuyService::class);
+    $svc->joinTeam(User::factory()->create(), $svc->startTeam($buyer, $deal));
+
+    app(CartService::class)->addItem($buyer, $deal->variant, 1);
+    $first = app(CheckoutService::class)->place($buyer, $address, PaymentMethod::Cod);
+    app(OrderService::class)->cancel($first->subOrders->first(), ActorType::Buyer, $buyer->id);
+
+    // The seat came back (HB-G003) but it is still a seat on this deal.
+    expect(fn () => $svc->startTeam($buyer, $deal))->toThrow(CheckoutException::class);
+
+    app(CartService::class)->addItem($buyer, $deal->variant, 1);
+    $second = app(CheckoutService::class)->place($buyer, $address, PaymentMethod::Cod);
+
+    $liveTeamPriceUnits = OrderItem::where('group_buy_id', $deal->id)
+        ->whereHas('subOrder', fn ($q) => $q->where('status', '!=', SubOrderStatus::Cancelled)->whereHas('order', fn ($o) => $o->where('user_id', $buyer->id)))
+        ->sum('qty');
+
+    expect($second->subOrders->first()->items->first()->unit_price_sen)->toBe(6000)
+        ->and((int) $liveTeamPriceUnits)->toBe(1);
+});
+
+test('HBA-U08-02 gate: a buyer of an ended deal may join a new deal on the same product', function () {
+    [$buyer, $address] = gbBuyer();
+    $old = gbDeal(6000, 2);
+    $svc = app(GroupBuyService::class);
+    $svc->joinTeam(User::factory()->create(), $svc->startTeam($buyer, $old));
+    app(CartService::class)->addItem($buyer, $old->variant, 1);
+    app(CheckoutService::class)->place($buyer, $address, PaymentMethod::Cod);
+    $old->update(['ends_at' => now()->subMinute()]);
+
+    $new = GroupBuy::create(array_merge($old->only('store_id', 'product_id', 'product_variant_id', 'team_window_hours'), [
+        'group_price_sen' => 7000, 'target_size' => 2, 'status' => GroupBuyStatus::Active,
+        'starts_at' => now()->subMinute(), 'ends_at' => now()->addWeek(),
+    ]));
+    $svc->joinTeam(User::factory()->create(), $svc->startTeam($buyer, $new));
+    app(CartService::class)->addItem($buyer, $new->variant, 1);
+
+    expect(app(CheckoutService::class)->place($buyer, $address, PaymentMethod::Cod)->subOrders->first()->items->first()->unit_price_sen)->toBe(7000);
 });
