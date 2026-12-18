@@ -1,14 +1,19 @@
 <?php
 
 use App\Livewire\Admin\Buyers\Detail;
+use App\Livewire\Storefront\Auth\Login;
+use App\Livewire\Storefront\Auth\TwoFactorChallenge;
 use App\Models\User;
 use App\Notifications\TwoFactorCodeNotification;
 use App\Support\Totp;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Auth\Notifications\VerifyEmail;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Str;
 use Livewire\Livewire;
 
 beforeEach(fn () => $this->seed(RoleSeeder::class));
@@ -324,6 +329,110 @@ test('TOTP 2FA: five wrong codes forget the challenge; a fresh challenge accepts
     $this->postJson('/api/v1/auth/two-factor', ['challenge' => $challenge, 'code' => $totp->code($secret), 'device_name' => 'pest-phone'])
         ->assertOk()
         ->assertJsonStructure(['data' => ['token']]);
+});
+
+// HBA-U02-01: a fresh challenge used to bring 5 fresh guesses, so a password
+// holder guessed about 100 codes an hour on the app. Wrong codes now count per
+// ACCOUNT in the web step's own bucket (20 an hour), checked before the code.
+test('TOTP 2FA: wrong codes are capped per account across challenges, and over the cap even the right code is refused', function () {
+    $totp = new Totp;
+    $secret = $totp->generateSecret();
+    $user = User::factory()->create(['two_factor_method' => 'totp', 'two_factor_secret' => $secret]);
+    $wrong = fn () => $totp->code($secret) === '123456' ? '654321' : '123456';
+
+    foreach (range(1, 4) as $round) {
+        $challenge = apiLogin($user)->assertStatus(202)->json('data.two_factor.challenge');
+
+        foreach (range(1, 5) as $miss) {
+            $this->postJson('/api/v1/auth/two-factor', ['challenge' => $challenge, 'code' => $wrong(), 'device_name' => 'pest-phone'])
+                ->assertStatus(422)
+                ->assertJsonStructure(['error' => ['fields' => ['code']]]);
+        }
+    }
+
+    // 21st wrong code, on a brand-new challenge: refused before it is checked.
+    $challenge = apiLogin($user)->assertStatus(202)->json('data.two_factor.challenge');
+    $this->postJson('/api/v1/auth/two-factor', ['challenge' => $challenge, 'code' => $wrong(), 'device_name' => 'pest-phone'])
+        ->assertStatus(429)
+        ->assertJsonPath('error.code', 'throttled')
+        ->assertHeader('Retry-After');
+
+    // The right code is refused the same way, and the verifier never saw it
+    // (its replay memo stays empty), so the answer is no oracle.
+    $code = $totp->code($secret);
+    $challenge = apiLogin($user)->assertStatus(202)->json('data.two_factor.challenge');
+    $this->postJson('/api/v1/auth/two-factor', ['challenge' => $challenge, 'code' => $code, 'device_name' => 'pest-phone'])
+        ->assertStatus(429)
+        ->assertJsonPath('error.code', 'throttled')
+        ->assertHeader('Retry-After');
+
+    expect(Cache::has('totp-used:'.$user->id.':'.$code))->toBeFalse()
+        ->and($user->tokens()->count())->toBe(0);
+
+    // The window passes: the right code works again and clears the count.
+    $this->travel(3601)->seconds();
+    $challenge = apiLogin($user)->assertStatus(202)->json('data.two_factor.challenge');
+    $this->postJson('/api/v1/auth/two-factor', ['challenge' => $challenge, 'code' => $totp->code($secret), 'device_name' => 'pest-phone'])
+        ->assertOk();
+
+    expect(RateLimiter::attempts('two-factor-user:'.$user->id))->toBe(0);
+});
+
+test('2FA: the web challenge and the app share one per-account budget of wrong codes', function () {
+    $totp = new Totp;
+    $secret = $totp->generateSecret();
+    $user = User::factory()->create(['two_factor_method' => 'totp', 'two_factor_secret' => $secret]);
+    $wrong = fn () => $totp->code($secret) === '123456' ? '654321' : '123456';
+
+    // 10 wrong codes on the web step (its per-IP bucket of 5 cleared between,
+    // so only the per-account bucket is in play).
+    Livewire::test(Login::class)->set('email', $user->email)->set('password', 'password')->call('login');
+    foreach (range(1, 10) as $miss) {
+        RateLimiter::clear('two-factor:'.$user->id.'|'.request()->ip());
+        Livewire::test(TwoFactorChallenge::class)->set('code', $wrong())->call('verify')->assertHasErrors('code');
+    }
+
+    // 10 more on the app: 20 in all.
+    foreach (range(1, 2) as $round) {
+        $challenge = apiLogin($user)->assertStatus(202)->json('data.two_factor.challenge');
+        foreach (range(1, 5) as $miss) {
+            $this->postJson('/api/v1/auth/two-factor', ['challenge' => $challenge, 'code' => $wrong(), 'device_name' => 'pest-phone'])
+                ->assertStatus(422);
+        }
+    }
+
+    // The app sees the web's misses...
+    $challenge = apiLogin($user)->assertStatus(202)->json('data.two_factor.challenge');
+    $this->postJson('/api/v1/auth/two-factor', ['challenge' => $challenge, 'code' => $totp->code($secret), 'device_name' => 'pest-phone'])
+        ->assertStatus(429)
+        ->assertJsonPath('error.code', 'throttled');
+
+    // ...and the web sees the app's: its parked challenge is ended.
+    RateLimiter::clear('two-factor:'.$user->id.'|'.request()->ip());
+    Livewire::test(TwoFactorChallenge::class)->set('code', $totp->code($secret))->call('verify')->assertRedirect(route('login'));
+    $this->assertGuest();
+});
+
+test('2FA: requests with an unknown or expired challenge never spend an account\'s guess budget', function () {
+    $totp = new Totp;
+    $secret = $totp->generateSecret();
+    $user = User::factory()->create(['two_factor_method' => 'totp', 'two_factor_secret' => $secret]);
+
+    $expired = apiLogin($user)->assertStatus(202)->json('data.two_factor.challenge');
+    $this->travel(11)->minutes();
+
+    foreach (range(1, 21) as $try) {
+        $challenge = $try % 2 ? (string) Str::uuid() : $expired;
+        $this->postJson('/api/v1/auth/two-factor', ['challenge' => $challenge, 'code' => '000000', 'device_name' => 'pest-phone'])
+            ->assertStatus(422)
+            ->assertJsonStructure(['error' => ['fields' => ['challenge']]]);
+    }
+
+    expect(RateLimiter::attempts('two-factor-user:'.$user->id))->toBe(0);
+
+    $challenge = apiLogin($user)->assertStatus(202)->json('data.two_factor.challenge');
+    $this->postJson('/api/v1/auth/two-factor', ['challenge' => $challenge, 'code' => $totp->code($secret), 'device_name' => 'pest-phone'])
+        ->assertOk();
 });
 
 // ── Logout, forgot password, resend ─────────────────────────────────────

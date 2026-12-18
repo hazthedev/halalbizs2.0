@@ -14,7 +14,21 @@ use Illuminate\Support\Facades\Cache;
  */
 class TwoFactorVerifier
 {
+    /**
+     * Wrong second-factor codes allowed per ACCOUNT, web step and app
+     * together, in one hour (HBA-U02-01). Both callers check this bucket
+     * before the code, hit it on a miss and clear it on success.
+     */
+    public const ACCOUNT_MAX_MISSES = 20;
+
+    public const ACCOUNT_MISS_DECAY_SECONDS = 3600;
+
     public function __construct(private Totp $totp, private OtpService $otp) {}
+
+    public static function accountKey(User $user): string
+    {
+        return 'two-factor-user:'.$user->id;
+    }
 
     public function check(User $user, string $code): ?string
     {
