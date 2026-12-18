@@ -42,7 +42,7 @@ class OrderService
             // expiry use the same order-before-sub-order order), so sibling
             // cancels serialise and the last one sees every other sibling's
             // committed status.
-            Order::whereKey($subOrder->order_id)->lockForUpdate()->first();
+            $order = Order::whereKey($subOrder->order_id)->lockForUpdate()->first();
 
             return $this->statusService->transition(
                 $subOrder,
@@ -50,7 +50,7 @@ class OrderService
                 $actor,
                 $actorId,
                 $reason,
-                function (SubOrder $cancelled) use ($actor, $actorId, $reason) {
+                function (SubOrder $cancelled) use ($actor, $actorId, $reason, $order) {
                     if ($reason !== null) {
                         $cancelled->forceFill(['cancel_reason' => $reason])->save();
                     }
@@ -62,6 +62,11 @@ class OrderService
                     $this->releaseEntitlementsIfUnpaid($cancelled);
                     $this->refundCoinsIfFullyCancelled($cancelled);
                     $this->refundIfAlreadyPaid($cancelled, $actor, $actorId, $reason);
+
+                    // HBT-11: the cancelled sub-order was the last one open while a sibling was delivered.
+                    if ($this->settleCodIfCollected($order)) {
+                        DB::afterCommit(fn () => OrderPaid::dispatch($order->fresh())); // cancel() can run inside a caller's transaction
+                    }
                 },
             );
         });
@@ -246,23 +251,7 @@ class OrderService
                     // both see "everything else is terminal", both flip
                     // payment_status, and both dispatch OrderPaid, which is what
                     // triggers e-invoicing.
-                    $order = Order::whereKey($delivered->order_id)->lockForUpdate()->first();
-
-                    if ($order->payment_method === PaymentMethod::Cod && $order->payment_status === PaymentStatus::Pending) {
-                        $allDeliveredOrBetter = $order->subOrders()
-                            ->whereNotIn('status', [
-                                SubOrderStatus::Cancelled,
-                                SubOrderStatus::Delivered,
-                                SubOrderStatus::Completed,
-                            ])
-                            ->doesntExist();
-
-                        if ($allDeliveredOrBetter) {
-                            $order->update(['payment_status' => PaymentStatus::Paid, 'paid_at' => now()]);
-                            $order->payment?->update(['status' => GatewayPaymentStatus::Success, 'paid_at' => now()]);
-                            $becamePaid = true;
-                        }
-                    }
+                    $becamePaid = $this->settleCodIfCollected(Order::whereKey($delivered->order_id)->lockForUpdate()->first());
                 },
             );
         });
@@ -273,6 +262,34 @@ class OrderService
         }
 
         return $subOrder;
+    }
+
+    /**
+     * COD settles (docs/06 §C) once no sub-order still waits on the courier and
+     * at least one was delivered, so its cash was collected. HBT-11: a sibling
+     * in a return was delivered first (Refunded off Shipped needs a Paid
+     * order); a cancel can be the last change, so cancel() asks too.
+     * The caller holds the order lock.
+     */
+    private function settleCodIfCollected(Order $order): bool
+    {
+        if ($order->payment_method !== PaymentMethod::Cod || $order->payment_status !== PaymentStatus::Pending) {
+            return false;
+        }
+
+        $statuses = $order->subOrders()->lockForUpdate()->pluck('status'); // current read, not the snapshot (gate R2)
+        $collected = [SubOrderStatus::Delivered, SubOrderStatus::Completed, SubOrderStatus::ReturnRequested, SubOrderStatus::Returned];
+        $settled = [...$collected, SubOrderStatus::Cancelled, SubOrderStatus::Refunded];
+
+        if ($statuses->contains(fn (SubOrderStatus $s) => ! in_array($s, $settled, true))
+            || ! $statuses->contains(fn (SubOrderStatus $s) => in_array($s, $collected, true))) {
+            return false;
+        }
+
+        $order->update(['payment_status' => PaymentStatus::Paid, 'paid_at' => now()]);
+        $order->payment?->update(['status' => GatewayPaymentStatus::Success, 'paid_at' => now()]);
+
+        return true;
     }
 
     /**

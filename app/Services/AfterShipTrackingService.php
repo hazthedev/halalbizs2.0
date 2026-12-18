@@ -95,6 +95,8 @@ class AfterShipTrackingService
         }
 
         return DB::transaction(function () use ($subOrder, $tracking) {
+            // Parent order first (gate R3): the save below would otherwise hold this row while markDelivered waits for the order.
+            $subOrder = SubOrder::lockForUpdateWithOrder($subOrder)->firstOrFail();
             $latestAt = $subOrder->tracking_last_event_at;
 
             foreach (($tracking['checkpoints'] ?? []) as $checkpoint) {
