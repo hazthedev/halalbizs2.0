@@ -44,7 +44,9 @@ class Team extends Component
             $this->team->refresh();
             $this->dispatch('toast', message: __('You’re in! Invite friends to unlock the price.'), type: 'success');
         } catch (CheckoutException $e) {
-            $this->dispatch('toast', message: $e->getMessage(), type: 'error');
+            // HBA-U08-02: an unverified account gets a link to the verify page.
+            $this->dispatch('toast', message: $e->getMessage(), type: 'error', actionEvent: 'verify-email',
+                actionLabel: auth()->user()->hasVerifiedEmail() ? null : __('Verify your email'));
         }
     }
 

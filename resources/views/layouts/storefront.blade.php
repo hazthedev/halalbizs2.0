@@ -359,7 +359,8 @@
                 <svg x-show="toast.type === 'error'" class="size-4 shrink-0 text-danger" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12"/></svg>
                 <span x-text="toast.message" class="flex-1"></span>
                 <a x-show="toast.actionLabel && toast.actionEvent === 'view-cart'" href="{{ route('cart') }}" wire:navigate class="shrink-0 font-medium text-emerald" x-text="toast.actionLabel"></a>
-                <button type="button" x-show="toast.actionLabel && toast.actionEvent && toast.actionEvent !== 'view-cart'"
+                <a x-show="toast.actionLabel && toast.actionEvent === 'verify-email'" href="{{ route('verification.notice') }}" wire:navigate class="shrink-0 font-medium text-emerald" x-text="toast.actionLabel"></a>
+                <button type="button" x-show="toast.actionLabel && toast.actionEvent && ! ['view-cart', 'verify-email'].includes(toast.actionEvent)"
                         x-on:click="Livewire.dispatch(toast.actionEvent, toast.actionPayload ?? {}); $store.toasts.dismiss(toast.id)"
                         class="shrink-0 font-medium text-emerald" x-text="toast.actionLabel"></button>
                 <button type="button" x-on:click="$store.toasts.dismiss(toast.id)" class="shrink-0 text-on-dark/64 hover:text-on-dark" aria-label="{{ __('Dismiss') }}">

@@ -5,7 +5,7 @@
     {{-- Filters --}}
     <x-ui.card class="p-3">
         <div class="flex flex-wrap items-end gap-2">
-            <div class="min-w-0 flex-1">
+            <div class="min-w-48 flex-1">
                 <label for="filter-search" class="mb-1 block text-[13px] font-medium text-ink">{{ __('Search') }}</label>
                 <input id="filter-search" type="search" wire:model.live.debounce.300ms="search"
                        placeholder="{{ __('Search who, event or description') }}"

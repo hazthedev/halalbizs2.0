@@ -393,6 +393,66 @@ test('QA11b: a cms.manage admin without vouchers.manage cannot drive a flash-sal
         ->and($sale->fresh()->is_active)->toBeTrue();
 });
 
+test('HBT-14: without products.moderate a replayed ban or unban is 403 and changes nothing', function () {
+    $admin = apAdmin(['products.moderate']);
+    $live = Product::factory()->create(['status' => ProductStatus::Live]);
+    $banned = Product::factory()->create(['status' => ProductStatus::Banned]);
+
+    $this->actingAs(apAdmin(['sellers.manage']))->get(route('admin.catalog.moderation'))->assertForbidden();
+
+    $snapshot = apSnapshot(test()->actingAs($admin)->get(route('admin.catalog.moderation', ['tab' => 'live']))->getContent(), 'admin.catalog.moderation');
+    $admin->syncPermissions(['sellers.manage']);
+    test()->actingAs($admin->fresh());
+
+    foreach ([['startBan', [$live->id]], ['confirmBan', []], ['unban', [$banned->id]]] as [$method, $params]) {
+        expect(apReplay($snapshot, $method, $params)->getStatusCode())->toBe(403, $method);
+    }
+
+    expect($live->fresh()->status)->toBe(ProductStatus::Live)
+        ->and($banned->fresh()->status)->toBe(ProductStatus::Banned);
+});
+
+test('HBT-14 gate: a ban modal opened by a moderator, replayed by anyone else, writes nothing', function () {
+    $moderator = apAdmin(['products.moderate']);
+    $live = Product::factory()->create(['status' => ProductStatus::Live]);
+    $banned = Product::factory()->create(['status' => ProductStatus::Banned]);
+    // flushState = a fresh request: in one test process Livewire otherwise skips re-running middleware for the route it just ran.
+    $post = function (string $snapshot, string $method, array $params = [], array $updates = []) {
+        Livewire::flushState();
+
+        return test()->withHeader('X-Livewire', 'true')->postJson(route('default-livewire.update'), ['components' => [[
+            'snapshot' => $snapshot, 'updates' => (object) $updates,
+            'calls' => [['path' => '', 'method' => $method, 'params' => $params]],
+        ]]]);
+    };
+
+    // A real moderator opens the ban modal and ticks the row: this snapshot carries the locked ids.
+    test()->actingAs($moderator);
+    $page = apSnapshot(test()->get(route('admin.catalog.moderation', ['tab' => 'live']))->getContent(), 'admin.catalog.moderation');
+    $open = $post($page, 'startBan', [$live->id])->assertOk()->json('components.0.snapshot');
+    expect(json_decode($open, true)['data']['rejectIds'][0])->toBe([$live->id]);
+    $ticked = $post($page, '$refresh', [], ['selected' => [(string) $live->id]])->assertOk()->json('components.0.snapshot');
+
+    [$seller] = apSeller();
+    $actors = ['sellers-only' => apAdmin(['sellers.manage']), 'cms-only' => apAdmin(['cms.manage']), 'seller' => $seller, 'buyer' => apBuyer(), 'guest' => null];
+
+    foreach ($actors as $who => $actor) {
+        $actor ? test()->actingAs($actor) : auth()->logout();
+
+        foreach ([[$open, 'confirmBan', [], ['rejectReason' => 'Replayed ban']], [$ticked, 'startBulkBan', [], []], [$page, 'startBan', [$live->id], []], [$page, 'unban', [$banned->id], []]] as [$snap, $method, $params, $updates]) {
+            expect($post($snap, $method, $params, $updates)->getStatusCode())->toBeIn($who === 'guest' ? [302, 401] : [403], "{$who} {$method}");
+        }
+    }
+
+    expect($live->fresh()->status)->toBe(ProductStatus::Live)
+        ->and($banned->fresh()->status)->toBe(ProductStatus::Banned);
+
+    // Control: the same replay by the moderator does write, so the 403s above are the guard, not a broken replay.
+    test()->actingAs($moderator);
+    $post($open, 'confirmBan', [], ['rejectReason' => 'Replayed ban'])->assertOk();
+    expect($live->fresh()->status)->toBe(ProductStatus::Banned);
+});
+
 test('QA12: a buyer replaying a leaked admin snapshot cannot moderate a product', function () {
     $admin = apAdmin(['products.moderate']);
     $product = Product::factory()->create(['status' => ProductStatus::PendingReview]);

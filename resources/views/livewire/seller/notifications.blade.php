@@ -25,6 +25,9 @@
                             @if (! empty($notification->data['detail']))
                                 <span class="mt-0.5 block truncate text-[13px] text-ink-soft">{{ $notification->data['detail'] }}</span>
                             @endif
+                            @if (! empty($notification->data['reason']))
+                                <span class="mt-0.5 block break-words text-[13px] text-ink">{{ __('Reason: :reason', ['reason' => $notification->data['reason']]) }}</span>
+                            @endif
                             <span class="mt-0.5 block text-xs text-ink-faint">{{ $notification->created_at->diffForHumans() }}</span>
                         </span>
                         @unless ($notification->read_at)
