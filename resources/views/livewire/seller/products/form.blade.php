@@ -257,6 +257,13 @@
             <x-ui.card class="p-5">
                 <h2 class="font-display text-lg font-medium">{{ __('Halal & product details') }}</h2>
                 <p class="mt-1 text-[13px] text-ink-soft">{{ __('Optional trust signals shown to buyers — certification, ingredients, expiry.') }}</p>
+                {{-- No halal inputs (HBA-U09-01): the buyer's halal certification
+                     block comes only from an approved certificate record. --}}
+                <p class="mt-4 text-[13px] text-ink-soft">{{ __('The halal certification on your product page comes only from an approved halal certificate that covers this product.') }}</p>
+                <a href="{{ route('seller.certificates') }}" wire:navigate
+                   class="inline-flex min-h-11 items-center text-[13px] font-medium text-emerald underline underline-offset-2 focus-visible:ring-2 focus-visible:ring-emerald">
+                    {{ __('Go to Halal certificates') }}
+                </a>
 
                 @foreach (config('metafields.groups', []) as $groupKey => $groupLabel)
                     @php($fields = collect(config('metafields.definitions', []))->filter(fn ($d) => ($d['group'] ?? 'details') === $groupKey))

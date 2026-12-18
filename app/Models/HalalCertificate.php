@@ -291,6 +291,22 @@ class HalalCertificate extends Model implements HasMedia
     }
 
     /**
+     * The "Halal certification" box rows (web PDP + API metafields), from this
+     * record only. Callers show them only when Product::halalVerdict() is
+     * 'verified' (HBA-U09-01: these were seller free text before).
+     *
+     * @return array<string, string> label => value
+     */
+    public function certificationRows(): array
+    {
+        return [
+            __('Halal certification body') => $this->issuing_body_name ?: $this->issuing_body,
+            __('Halal certificate number') => $this->number,
+            __('Certificate valid until') => $this->valid_to->format('j M Y'),
+        ];
+    }
+
+    /**
      * Inside the renewal window the seller should be nudged in. */
     public function isExpiringSoon(?int $withinDays = null): bool
     {
