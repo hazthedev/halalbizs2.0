@@ -11,11 +11,13 @@ use App\Services\DeviceGuard;
 use App\Services\OtpService;
 use App\Services\TwoFactorVerifier;
 use Illuminate\Auth\Events\Registered;
+use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password as PasswordRule;
 use Illuminate\Validation\ValidationException;
@@ -137,6 +139,20 @@ class AuthController extends Controller
                 ]);
             }
 
+            // Per-account ceiling shared with the web step (HBA-U02-01): a new
+            // challenge does not bring new guesses. The try is counted BEFORE
+            // the code is checked (the hit is atomic), so parallel posts on
+            // several challenges cannot all pass one stale check; a right code
+            // clears the count below. Over the cap a right code gets the same
+            // 429 as a wrong one.
+            $accountKey = TwoFactorVerifier::accountKey($user);
+
+            if (RateLimiter::hit($accountKey, TwoFactorVerifier::ACCOUNT_MISS_DECAY_SECONDS) > TwoFactorVerifier::ACCOUNT_MAX_MISSES) {
+                Cache::forget($key);
+
+                throw new ThrottleRequestsException(headers: ['Retry-After' => RateLimiter::availableIn($accountKey)]);
+            }
+
             if (($error = $verifier->check($user, $data['code'])) !== null) {
                 // Five misses end the challenge; the next try starts from the
                 // password again, behind the login limiter.
@@ -150,6 +166,7 @@ class AuthController extends Controller
             }
 
             Cache::forget($key);
+            RateLimiter::clear($accountKey);
 
             app(DeviceGuard::class)->record($user, $request, codeEmailed: ($user->two_factor_method ?? TwoFactorMethod::Email) === TwoFactorMethod::Email);
 
