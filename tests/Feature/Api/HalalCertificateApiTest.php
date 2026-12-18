@@ -102,6 +102,30 @@ test('a lapsed certificate reads lapsed, an unapproved one pending, none at all 
         ->assertJsonPath('data.metafields', []);
 });
 
+// HBT-09 gate: the app's halal group follows the web PDP's certificate block,
+// which hides a WHIP record whose last answer is not verified and a product an
+// admin allowed past WHIP's list (ruling 16 will change both together).
+test('the halal group is absent wherever the web product page hides its certificate block', function () {
+    $whip = ['source' => 'whip', 'whip_synced_at' => now(), 'whip_answer' => 'verified'];
+    $allowed = hcApiCert();
+    $allowed->forceFill($whip)->save();
+    $allowedProduct = hcApiProduct($allowed);
+    $allowed->forceFill(['whip_allowed_product_ids' => [$allowedProduct->id]])->save();
+    $noLongerVouched = hcApiCert();
+    $noLongerVouched->forceFill(['whip_answer' => 'expired'] + $whip)->save();
+    $matched = hcApiCert();
+    $matched->forceFill($whip)->save();
+
+    foreach ([$allowedProduct, hcApiProduct($noLongerVouched)] as $product) {
+        $this->getJson("/api/v1/products/{$product->slug}")
+            ->assertJsonPath('data.halal.verdict', 'verified')
+            ->assertJsonPath('data.metafields', []);
+    }
+
+    $this->getJson('/api/v1/products/'.hcApiProduct($matched)->slug)
+        ->assertJsonPath('data.metafields.0.key', 'halal');
+});
+
 test('every product list carries the verdict for the card badge', function () {
     $cert = hcApiCert();
     $product = hcApiProduct($cert, ['name' => ['en' => 'Madu Tualang Asli'], 'sold_count' => 999]);

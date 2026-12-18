@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Models\HalalCertificate;
 use App\Models\Product;
 use App\Services\LiveSessionService;
 use App\Settings\CodSettings;
@@ -171,8 +172,9 @@ class ProductResource extends JsonResource
     /**
      * x-product-metafields: groups in config order (the 'halal' group is the
      * web's "Halal certification" box), empty groups dropped. The halal rows
-     * come from the certificate record and only when the verdict is verified;
-     * old seller-typed halal_cert_* rows are not in the registry (HBA-U09-01).
+     * come from the certificate record and only when the web PDP shows its
+     * certificate block (halalBlockCertificate); old seller-typed halal_cert_*
+     * rows are not in the registry (HBA-U09-01).
      *
      * @return list<array{key: string, label: string, rows: list<array{label: string, value: string}>}>
      */
@@ -185,8 +187,9 @@ class ProductResource extends JsonResource
         $values = $this->metafields->keyBy('key');
         $definitions = collect(config('metafields.definitions', []));
 
-        $halal = $this->halalVerdict() === 'verified'
-            ? collect($this->halalCertificate->certificationRows())->map(fn ($value, $label) => ['label' => $label, 'value' => $value])->values()->all()
+        $cert = $this->halalBlockCertificate();
+        $halal = $cert !== null
+            ? collect($cert->certificationRows())->map(fn ($value, $label) => ['label' => $label, 'value' => $value])->values()->all()
             : [];
 
         return collect(config('metafields.groups', []))
@@ -200,5 +203,26 @@ class ProductResource extends JsonResource
             ])
             ->filter(fn (array $group) => $group['rows'] !== [])
             ->values()->all();
+    }
+
+    /**
+     * The record behind the web PDP's certificate block: the same rule as $cert
+     * in storefront/product-detail.blade.php (verified, and for a WHIP record:
+     * WHIP's last answer verified, product not admin-allowed or unmatched).
+     * Keep the two in step so web and app show the same halal group.
+     */
+    private function halalBlockCertificate(): ?HalalCertificate
+    {
+        $cert = $this->halalCertificate;
+
+        if ($this->halalVerdict() !== 'verified' || ($cert->source === 'whip' && (
+            $cert->whip_answer !== 'verified'
+            || in_array($this->id, $cert->whip_allowed_product_ids ?? [], true)
+            || in_array($this->id, $cert->whip_unmatched_product_ids ?? [], true)
+        ))) {
+            return null;
+        }
+
+        return $cert;
     }
 }

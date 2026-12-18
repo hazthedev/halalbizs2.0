@@ -458,7 +458,7 @@ class Product extends Model implements HasMedia
             'sold_count' => $this->sold_count,
             // Faceting (Meilisearch filterableAttributes, M1.3).
             'attribute_value_ids' => $this->attributeValues->pluck('id')->all(),
-            // Trust/detail signals — ingredients, halal body, SIRIM, origin (M2.7).
+            // Trust/detail signals — ingredients, SIRIM, origin (M2.7); never halal text (HBA-U09-01).
             'metafields' => $this->searchableMetafieldText(),
         ];
     }

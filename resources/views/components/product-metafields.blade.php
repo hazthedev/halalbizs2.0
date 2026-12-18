@@ -10,13 +10,14 @@
 @endphp
 
 @if ($values->isNotEmpty() || $halalRows !== [])
-    <section class="mt-6 rounded-[var(--radius-card)] border border-line bg-surface p-4 shadow-soft" aria-label="{{ __('Product details') }}">
+    <section class="mt-6 space-y-4 rounded-[var(--radius-card)] border border-line bg-surface p-4 shadow-soft" aria-label="{{ __('Product details') }}">
         @foreach (config('metafields.groups', []) as $groupKey => $groupLabel)
             @php($groupKeys = $definitions->filter(fn ($d) => ($d['group'] ?? 'details') === $groupKey)->keys())
             @php($rows = $groupKey === 'halal' ? collect($halalRows) : $groupKeys->map(fn ($key) => $values->get($key))->filter())
             @continue($rows->isEmpty())
 
-            <div @class(['mt-4' => ! $loop->first])>
+            {{-- space-y-4 on the section, not $loop->first: the halal group is often skipped. --}}
+            <div>
                 @if ($groupKey === 'halal')
                     {{-- Halal certification: brass = premium/trust ornament --}}
                     <div class="flex flex-wrap items-center gap-2">

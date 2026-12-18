@@ -430,7 +430,7 @@ Conventions used below:
 }
 ```
 
-(`halal` also gains the extra detail keys named above.) `halal_cert_number` and the `halal` group in `metafields` come only from the bound certificate record and only when `halal.verdict` is `verified`; otherwise `halal_cert_number` is `null` and there is no `halal` group. Seller-typed text is never returned as certification. `variants[].option_value_ids` map to `options[].values[].id` so the app can build a variant picker. `cod_available` is true when purchasing is on, the product allows cash on delivery and the platform's COD switch is on.
+(`halal` also gains the extra detail keys named above.) `halal_cert_number` and the `halal` group in `metafields` come only from the bound certificate record and only when `halal.verdict` is `verified`; otherwise `halal_cert_number` is `null` and there is no `halal` group. The `halal` group also follows the web product page's certificate block: a WHIP certificate whose last WHIP answer is not verified, or a product an admin allowed past WHIP's product list, gets no group. Seller-typed text is never returned as certification. `variants[].option_value_ids` map to `options[].values[].id` so the app can build a variant picker. `cod_available` is true when purchasing is on, the product allows cash on delivery and the platform's COD switch is on.
 
 **Sub-order** (`SubOrderResource`; list form, and detail form which adds `tracking`, `history`, `address`)
 
