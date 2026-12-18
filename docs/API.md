@@ -656,7 +656,7 @@ Errors: 404 (also when the id is not numeric, the route does not match).
 
 #### GET /live
 
-Auth: public. Sessions that are live right now (up to 50, newest first). Returns an empty list when the live feature is off.
+Auth: public. Sessions that are live right now (up to 50, newest first), of approved stores only: a suspended, pending or rejected store's session is never listed. Returns an empty list when the live feature is off.
 
 ```json
 { "ok": true, "data": [ { "slug": "raya-deals-live", "title": "Raya deals", "store_name": "Dapur Mak Ngah", "store_slug": "dapur-mak-ngah", "thumbnail": "https://img.youtube.com/vi/xxxxxxxxxxx/hqdefault.jpg", "platform": "youtube", "started_at": "2026-12-09T05:00:00+00:00" } ] }
@@ -683,7 +683,7 @@ Auth: public · Path `session` = session slug.
 }
 ```
 
-The room is readable in any status (not only while live); `is_live` says which. 404 when the live feature is off or the slug is unknown. `platform`, `embed_url`, `external_url` may be `null` if the video link is not recognised.
+The room is readable in any status (not only while live); `is_live` says which. 404 when the live feature is off, the slug is unknown, or the store is not approved (for example suspended). `platform`, `embed_url`, `external_url` may be `null` if the video link is not recognised.
 
 ---
 
