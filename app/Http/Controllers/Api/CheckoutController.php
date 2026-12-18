@@ -72,6 +72,7 @@ class CheckoutController extends Controller
             $data['shipping_code'] ?? null,
             (int) ($data['coins'] ?? 0),
             idempotencyKey: $idempotencyKey,
+            expectedTotalSen: isset($data['expected_total_sen']) ? (int) $data['expected_total_sen'] : null,
         );
 
         $order->loadMissing('subOrders.store');
@@ -123,6 +124,8 @@ class CheckoutController extends Controller
             'coins' => ['nullable', 'integer', 'min:0'],
             'seller_notes' => ['nullable', 'array'],
             'seller_notes.*' => ['nullable', 'string', 'max:500'],
+            // Optional: the grand_total_sen the app showed. Absent = no check (shipped app).
+            'expected_total_sen' => ['nullable', 'integer'],
         ]);
     }
 }

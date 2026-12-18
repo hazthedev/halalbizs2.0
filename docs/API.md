@@ -224,6 +224,7 @@ Every failure of a `/api/*` request is returned as the envelope, whatever the ca
 | `throttled` | 429 | Rate limit hit. | all throttled routes |
 | `too_many_attempts` | 429 | Product question limit (3 per minute). | `POST /products/{product}/questions` |
 | `purchasing_disabled` | 409 | The marketplace has switched buying off. | cart/checkout services |
+| `total_changed` | 409 | The order total differs from the `expected_total_sen` the app sent. Nothing was placed; the error object carries `total_sen`, the new grand total. | `POST /checkout/place` |
 | `checkout_failed` | 409 | Checkout refused (stock, store on holiday, empty selection, COD limit or open-COD cap, voucher or coin problem, total not above zero, and so on). On `POST /checkout/place`, when selected lines cannot be bought, `fields` is keyed by **variant id** with the reason. | `POST /checkout/place`, `/checkout/quote` |
 | `email_unverified` | 403 | Verify the email first. | checkout, all `/seller/*` |
 | `store_suspended` | 403 | The seller's store is suspended. | all `/seller/*` |
@@ -1137,6 +1138,7 @@ Body:
 | `shop_code` | string | no | max 64; shop voucher code |
 | `coins` | integer | no | 0 or more; coins to spend |
 | `seller_notes` | object | no | keys are **store ids**, values are notes (max 500 characters): `{"77": "Please pack separately"}` |
+| `expected_total_sen` | integer | no | the `grand_total_sen` the app last showed (from `POST /checkout/quote`). When sent and the total computed while placing differs (up or down: a flash allocation ran out, a deal ended, a price, shipping or coin balance changed), nothing is placed and the answer is 409 `total_changed`. Leave it out to skip the check (the behaviour before this field existed). The charge always comes from the server's computation, never from this value. |
 
 Success **201**:
 
@@ -1167,6 +1169,10 @@ Errors:
   { "ok": false, "error": { "code": "checkout_failed", "message": "Some selected items can no longer be bought.", "fields": { "5501": ["An item in your cart is no longer available."] } } }
   ```
 - 409 `purchasing_disabled`: buying is off.
+- 409 `total_changed`: `expected_total_sen` was sent and the order total is now different. Nothing was placed (no order, stock, voucher or coin change; the cart is untouched). `total_sen` is the new grand total; show it to the buyer and place again with `expected_total_sen` set to it:
+  ```json
+  { "ok": false, "error": { "code": "total_changed", "message": "The total changed to RM 105.00 after you opened checkout. Check it and place your order again.", "total_sen": 10500 } }
+  ```
 - 422: field validation, or an invalid `Idempotency-Key`.
 - 429: more than 5 placements per hour.
 

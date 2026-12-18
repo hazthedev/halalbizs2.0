@@ -386,6 +386,12 @@
                 @endif
             </div>
 
+            @if ($totalChangedError)
+                <div class="mt-4 rounded-[var(--radius-control)] border border-danger/30 bg-danger-tint p-3 text-[13px] text-danger" role="alert">
+                    {{ $totalChangedError }}
+                </div>
+            @endif
+
             {{-- Payment method --}}
             <fieldset class="mt-4">
                 <legend class="text-[13px] font-medium">{{ __('Payment method') }}</legend>
