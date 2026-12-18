@@ -262,6 +262,12 @@ test('a superadmin can switch the basis from the Commission screen', function ()
         ->assertHasNoErrors();
 
     expect(app(CommissionSettings::class)->refresh()->basis())->toBe(CommissionBasis::Gross);
+
+    // HB-DEC-1204a: the audit log keeps who changed the basis.
+    $log = \Spatie\Activitylog\Models\Activity::query()->where('description', 'commission basis changed')->sole();
+    expect($log->causer_id)->toBe($admin->id)
+        ->and($log->properties['old'])->toBe(CommissionBasis::Net->value)
+        ->and($log->properties['new'])->toBe(CommissionBasis::Gross->value);
 });
 
 test('the basis setting rejects a value that is not a known basis', function () {

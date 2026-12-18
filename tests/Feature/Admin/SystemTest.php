@@ -1,19 +1,26 @@
 <?php
 
+use App\Enums\CommissionBasis;
+use App\Listeners\LogSettingsChange;
+use App\Livewire\Admin\Finance\Commission;
 use App\Livewire\Admin\System\AuditLog;
 use App\Livewire\Admin\System\Settings;
 use App\Livewire\Admin\System\Staff;
 use App\Models\Store;
 use App\Models\User;
 use App\Settings\CodSettings;
+use App\Settings\CommissionSettings;
 use App\Settings\Ipay88Settings;
 use App\Settings\ModerationSettings;
 use App\Settings\OrderSettings;
 use Database\Seeders\CurrencySeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Livewire\Livewire;
 use Spatie\Activitylog\Models\Activity;
+use Spatie\LaravelSettings\Events\SavingSettings;
+use Spatie\LaravelSettings\Events\SettingsSaved;
 
 function systemAdmin(): User
 {
@@ -185,6 +192,66 @@ test('HBA-U11-02: a settings write outside the admin screen is logged with no ca
         ->set('subjectType', 'Settings')
         ->assertSee('Cod Settings updated')
         ->assertSee('System');
+});
+
+test('HBA-U11-02: every encrypted settings field, set and then cleared, is logged only as changed and its value is nowhere in activity_log', function () {
+    $fields = collect(glob(app_path('Settings/*.php')))
+        ->map(fn (string $file) => 'App\\Settings\\'.basename($file, '.php'))
+        ->flatMap(fn (string $class) => array_map(fn (string $key) => [$class, $key], $class::encrypted()));
+
+    expect($fields->map(fn ($f) => class_basename($f[0]).'.'.$f[1])->all())->toEqualCanonicalizing([
+        'Ipay88Settings.merchant_key', 'SecuritySettings.turnstile_secret', 'SecuritySettings.google_client_secret', 'SecuritySettings.sms_provider_key',
+    ]);
+
+    foreach ($fields as [$class, $key]) {
+        app($class)->fill([$key => "hbt17-marker-{$key}"])->save();
+        app($class)->fill([$key => ''])->save(); // a deliberate clear is a change too
+    }
+
+    $expected = $fields->flatMap(fn ($f) => array_fill(0, 2, ['old' => [$f[1] => 'hidden'], 'attributes' => [$f[1] => 'changed']]))->all();
+
+    expect(Activity::where('log_name', 'settings')->orderBy('id')->get()->map(fn (Activity $a) => $a->attribute_changes->all())->all())->toBe($expected)
+        ->and(DB::table('activity_log')->get()->toJson())->not->toContain('hbt17-marker');
+});
+
+test('HBA-U11-02: a settings save that fails leaves no audit row; the retry that lands writes exactly one', function () {
+    $fail = true;
+    Event::listen(SavingSettings::class, function () use (&$fail) {
+        if ($fail) {
+            throw new RuntimeException('hbt17 write failed');
+        }
+    });
+
+    expect(fn () => app(CodSettings::class)->fill(['enabled' => false])->save())->toThrow(RuntimeException::class);
+    expect(Activity::where('log_name', 'settings')->count())->toBe(0)
+        ->and(app(CodSettings::class)->refresh()->enabled)->toBeTrue();
+
+    $fail = false;
+    app(CodSettings::class)->fill(['enabled' => false])->save();
+
+    expect(Activity::where('log_name', 'settings')->sole()->attribute_changes['attributes'])->toBe(['enabled' => false]);
+});
+
+test('HBA-U11-02: the settings audit listener is registered once per event, so a save never writes two rows', function () {
+    $raw = Event::getRawListeners();
+
+    expect(collect($raw[SavingSettings::class] ?? [])->filter(fn ($l) => is_string($l) && str_starts_with($l, LogSettingsChange::class)))->toHaveCount(1)
+        ->and(collect($raw[SettingsSaved::class] ?? [])->filter(fn ($l) => is_string($l) && str_starts_with($l, LogSettingsChange::class)))->toHaveCount(1);
+});
+
+test('HBA-U11-02: a commission basis change writes its own commission row and no duplicate settings row', function () {
+    $admin = systemAdmin();
+    $admin->forceFill(['is_superadmin' => true])->save();
+
+    Livewire::actingAs($admin->fresh())->test(Commission::class)
+        ->set('discountBasis', app(CommissionSettings::class)->basis() === CommissionBasis::Net ? 'gross' : 'net')
+        ->call('saveDiscountBasis')->assertHasNoErrors()
+        ->set('globalRate', '7.5')
+        ->call('saveGlobalRate')->assertHasNoErrors();
+
+    expect(Activity::where('log_name', 'commission')->pluck('description')->all())->toBe(['commission basis changed', 'global commission rate changed'])
+        ->and(Activity::where('log_name', 'commission')->pluck('causer_id')->unique()->all())->toBe([$admin->id])
+        ->and(Activity::where('log_name', 'settings')->count())->toBe(0);
 });
 
 test('iPay88 connection test refuses to run without complete credentials', function () {

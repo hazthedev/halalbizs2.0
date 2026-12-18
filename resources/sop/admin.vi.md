@@ -65,7 +65,7 @@ Mọi danh sách hoạt động giống nhau: ô tìm kiếm và bộ lọc ở 
 4. Dùng **Effective-rate tester**: chọn một **Store** và một **Category** để xem mức một đơn mới sẽ tính.
 5. Mức theo danh mục đặt ở **Catalog > Categories** (**Commission rate (%)**, để trống là kế thừa). Mức theo cửa hàng đặt ở **Sellers > Stores > (cửa hàng) > Commission override** với **Save override**.
 6. Đổi mức chỉ ảnh hưởng đơn mới. Đơn đã đặt giữ mức của nó.
-7. Người bán thấy mức của mình trên form **Become a seller** và trong **Shop settings** ("10% trên mỗi đơn bán", hoặc một khoảng "tùy theo danh mục"), và ở mỗi trang đơn hàng ("Platform commission rate"). Mỗi lần đổi mức toàn sàn hoặc mức danh mục được ghi vào **System > Audit log** với mức cũ và mức mới.
+7. Người bán thấy mức của mình trên form **Become a seller** và trong **Shop settings** ("10% trên mỗi đơn bán", hoặc một khoảng "tùy theo danh mục"), và ở mỗi trang đơn hàng ("Platform commission rate"). Mỗi lần đổi mức toàn sàn, cơ sở tính hoa hồng hoặc mức danh mục được ghi vào **System > Audit log** với giá trị cũ, giá trị mới và admin đã đổi.
 
 ## 7. Đơn hàng, thanh toán và hoàn tiền
 

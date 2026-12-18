@@ -65,7 +65,7 @@ Every list works the same way: the search box and filters sit at the top, **Rows
 4. Use **Effective-rate tester**: pick a **Store** and a **Category** to see the rate a new order would take.
 5. Category rates are set in **Catalog > Categories** (**Commission rate (%)**, empty means inherit). Store rates are set in **Sellers > Stores > (store) > Commission override** with **Save override**.
 6. A rate change affects only new orders. Placed orders keep their rate.
-7. Sellers see their rate on the **Become a seller** form and in **Shop settings** ("10% of each sale", or a range "by category"), and on each order page ("Platform commission rate"). A change to the global rate or a category rate is recorded in **System > Audit log** with the old and new rate.
+7. Sellers see their rate on the **Become a seller** form and in **Shop settings** ("10% of each sale", or a range "by category"), and on each order page ("Platform commission rate"). A change to the global rate, the commission basis or a category rate is recorded in **System > Audit log** with the old and new value and the admin who made it.
 
 ## 7. Orders, payments and refunds
 
