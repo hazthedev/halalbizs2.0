@@ -2995,5 +2995,7 @@
     "Sent for review. A certificate of yours was rejected, so products in halal categories stay off sale until we approve a certificate.": "Dihantar untuk semakan. Salah satu sijil anda telah ditolak, jadi produk dalam kategori halal kekal tidak dijual sehingga kami meluluskan satu sijil.",
     "The total changed to :total after you opened checkout. Check it and place your order again.": "Jumlah telah berubah kepada :total selepas anda membuka halaman daftar keluar. Semak jumlah itu dan buat pesanan sekali lagi.",
     "Your shop is live again — :store": "Kedai anda aktif semula — :store",
-    ":store has been reinstated on :app and is visible to buyers again.": ":store telah dipulihkan di :app dan kelihatan semula kepada pembeli."
+    ":store has been reinstated on :app and is visible to buyers again.": ":store telah dipulihkan di :app dan kelihatan semula kepada pembeli.",
+    "This store was never approved: reinstating returns it to its application status, not to the storefront.": "This store was never approved: reinstating returns it to its application status, not to the storefront.",
+    "Reinstate this store? It goes back to its application status and does not go live.": "Reinstate this store? It goes back to its application status and does not go live."
 }

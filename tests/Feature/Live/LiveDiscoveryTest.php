@@ -236,3 +236,16 @@ it('hides every session of a suspended store from the hub, the room, the api and
     $this->getJson("/api/v1/live/{$live->slug}")->assertNotFound();
     expect(app(LiveSessionService::class)->liveStoreIds())->toBe([]);
 });
+
+it('drops and restores the live pill as soon as the store status changes, without waiting for the badge cache', function () {
+    $store = Store::factory()->approved()->create();
+    $live = discoverySession($store);
+    $service = app(LiveSessionService::class);
+    expect($service->liveStoreIds())->toBe([$store->id => $live->slug]); // cache now warm
+
+    $store->forceFill(['status' => StoreStatus::Suspended])->save();
+    expect($service->liveStoreIds())->toBe([]);
+
+    $store->forceFill(['status' => StoreStatus::Approved])->save();
+    expect($service->liveStoreIds())->toBe([$store->id => $live->slug]);
+});

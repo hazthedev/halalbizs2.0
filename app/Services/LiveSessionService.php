@@ -20,7 +20,7 @@ use Illuminate\Support\Str;
  */
 class LiveSessionService
 {
-    private const LIVE_CACHE_KEY = 'live.store-ids';
+    public const LIVE_CACHE_KEY = 'live.store-ids';
 
     /**
      * store_id => slug of its newest live session. THE badge query: web cards,
