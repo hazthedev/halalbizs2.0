@@ -20,7 +20,7 @@ use Illuminate\Support\Str;
  */
 class LiveSessionService
 {
-    private const LIVE_CACHE_KEY = 'live.store-ids';
+    public const LIVE_CACHE_KEY = 'live.store-ids';
 
     /**
      * store_id => slug of its newest live session. THE badge query: web cards,
@@ -35,7 +35,7 @@ class LiveSessionService
             return [];
         }
 
-        return Cache::remember(self::LIVE_CACHE_KEY, 60, fn () => LiveSession::query()->live()
+        return Cache::remember(self::LIVE_CACHE_KEY, 60, fn () => LiveSession::query()->live()->visibleToBuyers()
             ->orderBy('started_at')->orderBy('id')
             ->pluck('slug', 'store_id')->all());
     }

@@ -8,10 +8,12 @@ use App\Enums\SubOrderStatus;
 use App\Exceptions\CheckoutException;
 use App\Livewire\Admin\Sellers\Concerns\ReviewsDocuments;
 use App\Models\Store;
+use App\Notifications\StoreReinstated;
 use App\Notifications\StoreSuspended;
 use App\Services\LedgerService;
 use App\Support\RinggitInput;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Layout;
 use Livewire\Component;
 
@@ -66,11 +68,44 @@ class StoreDetail extends Component
 
     public function reinstate(): void
     {
-        $this->store->forceFill([
-            'status' => StoreStatus::Approved,
-            'rejection_reason' => null,
-        ])->save();
+        // HBT-15: re-read under a row lock, so a stale tab or a forged call cannot approve a store.
+        $refusal = DB::transaction(function (): ?string {
+            $store = Store::query()->lockForUpdate()->findOrFail($this->store->id);
 
+            if ($store->status !== StoreStatus::Suspended) {
+                return __('Only a suspended store can be reinstated.');
+            }
+
+            if ($store->user()->doesntExist()) { // HB-DEL3: the owner deleted the account (soft-deleted user)
+                return __('The owner deleted their account — this store cannot be reinstated.');
+            }
+
+            // Once approved = approved_at is set (every approval path stamps it). A never-approved
+            // store goes back to Rejected if the activity log says it was Rejected, else to Pending.
+            $before = $store->activitiesAsSubject()->where('attribute_changes->attributes->status', StoreStatus::Suspended->value)
+                ->latest('id')->first()?->attribute_changes;
+            $status = $store->approved_at !== null ? StoreStatus::Approved
+                : (data_get($before, 'old.status') === StoreStatus::Rejected->value ? StoreStatus::Rejected : StoreStatus::Pending);
+
+            $store->forceFill(['status' => $status, 'rejection_reason' => null])->save();
+            $this->store = $store;
+
+            return null;
+        });
+
+        if ($refusal !== null) {
+            $this->dispatch('toast', message: $refusal, type: 'error');
+
+            return;
+        }
+
+        if (! $this->store->isApproved()) {
+            $this->dispatch('toast', message: __('This store was never approved — it is back to :status, not live.', ['status' => $this->store->status->label()]));
+
+            return;
+        }
+
+        $this->store->user->notify(new StoreReinstated($this->store));
         $this->dispatch('toast', message: __('Store reinstated — it is live again.'));
     }
 

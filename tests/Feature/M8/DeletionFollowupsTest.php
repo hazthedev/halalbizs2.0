@@ -82,6 +82,19 @@ test('a store reinstated by mistake can be suspended again although its owner is
     expect($store->refresh()->status)->toBe(StoreStatus::Suspended);
 });
 
+test('HBT-15: a shop closed by owner deletion cannot be reinstated', function () {
+    [$user, $store, $product] = hbDel3Seller();
+    expect(app(AccountDeletionService::class)->deleteUnlessBlocked($user))->toBeNull();
+
+    Livewire::actingAs(hbDel3Admin())->test(StoreDetail::class, ['store' => $store->refresh()])
+        ->call('reinstate')
+        ->assertDispatched('toast', type: 'error');
+
+    expect($store->refresh()->status)->toBe(StoreStatus::Suspended)
+        ->and(Product::live()->whereKey($product->id)->exists())->toBeFalse();
+    $this->get(route('store.show', $store))->assertNotFound();
+});
+
 test('deleting from the profile page leaves no sign-in column behind (logout must not write a new remember token)', function () {
     $user = User::factory()->create(['remember_token' => 'remember-me-token']);
 
