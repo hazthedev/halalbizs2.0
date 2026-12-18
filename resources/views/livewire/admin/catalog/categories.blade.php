@@ -107,8 +107,10 @@
                         </div>
 
                         <div class="grid gap-4 sm:grid-cols-2">
+                            @can('finance.manage')
                             <x-ui.input :label="__('Commission rate (%)')" wire:model="commissionRate" inputmode="decimal" placeholder="—"
                                         :error="$errors->first('commissionRate')" :hint="__('Leave empty to inherit from the parent or the global rate.')" />
+                            @endcan
 
                             {{-- H-6: gate food, badge the rest. Three-valued on
                                  purpose — Inherit is what lets the rule be set

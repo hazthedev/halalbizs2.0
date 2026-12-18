@@ -14,6 +14,7 @@ use App\Models\Product;
 use App\Models\Store;
 use App\Models\StoreLedgerEntry;
 use App\Models\SubOrder;
+use App\Models\User;
 use App\Settings\CommissionSettings;
 use App\Settings\OrderSettings;
 use App\Support\Money;
@@ -360,9 +361,9 @@ class LedgerService
      *
      * @throws CheckoutException when the amount is not positive or exceeds the debt
      */
-    public function recordSettlement(Store $store, int $amountSen, string $reference, ?string $note = null): void
+    public function recordSettlement(Store $store, int $amountSen, string $reference, ?string $note = null, ?User $admin = null): void
     {
-        DB::transaction(function () use ($store, $amountSen, $reference, $note) {
+        DB::transaction(function () use ($store, $amountSen, $reference, $note, $admin) {
             Store::whereKey($store->id)->lockForUpdate()->first();
 
             $owed = $this->owedSen($store);
@@ -377,6 +378,11 @@ class LedgerService
 
             $this->write($store->id, LedgerEntryType::Settlement, $amountSen, null,
                 trim(__('Settlement received, ref :ref', ['ref' => $reference]).($note ? " — {$note}" : '')));
+
+            // Ledger rows have no actor column: the audit log keeps who did it (HB-DEC-1204a).
+            activity('ledger')->causedBy($admin)->performedOn($store)
+                ->withProperties(['amount_sen' => $amountSen, 'reference' => $reference, 'note' => $note])
+                ->log('settlement recorded');
         });
     }
 

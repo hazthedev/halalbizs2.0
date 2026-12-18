@@ -65,7 +65,7 @@ class Index extends Component
             return;
         }
 
-        $applied = $coins->adminAdjust($user, (int) $validated['adjustCoins'], trim($validated['adjustReason']));
+        $applied = $coins->adminAdjust($user, (int) $validated['adjustCoins'], trim($validated['adjustReason']), auth()->user());
 
         $this->reset('adjustUserId', 'adjustCoins', 'adjustReason');
         $this->dispatch('toast', message: __(':n coins applied to :name.', ['n' => $applied, 'name' => $user->name]));
