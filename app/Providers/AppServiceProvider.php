@@ -144,8 +144,13 @@ class AppServiceProvider extends ServiceProvider
         // never use up the cap. Named limiters keep their own counters: web and
         // app failures do not add up. Turnstile has no browser to run in, so
         // these limiters are the bot defence here.
+        // The 4th bucket counts 2FA challenges (202) per email: only someone
+        // with the right password can fill it, so a stranger still cannot lock
+        // the owner out, but a password holder gets at most 20 challenges (5
+        // codes each) an hour, as before this change, not one per request.
         RateLimiter::for('api-login', function (Request $request) {
-            $email = Str::lower((string) $request->input('email'));
+            // A non-string email (e.g. an array) is a 422 from the controller, not a 500 here.
+            $email = Str::lower(is_string($request->input('email')) ? $request->input('email') : '');
             $ip = ClientIp::bucket($request->ip());
             $failed = fn ($response) => ! $response->isSuccessful();
 
@@ -153,6 +158,7 @@ class AppServiceProvider extends ServiceProvider
                 Limit::perMinute(5)->by('login:'.$email.'|'.$ip)->after($failed),
                 Limit::perHour(20)->by('login-email:'.$email.'|'.$ip)->after($failed),
                 Limit::perHour(20)->by('login-ip:'.$ip)->after($failed),
+                Limit::perHour(20)->by('login-2fa:'.$email)->after(fn ($response) => $response->getStatusCode() === 202),
             ];
         });
 

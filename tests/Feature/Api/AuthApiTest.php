@@ -202,6 +202,25 @@ test('one address spraying many emails is stopped after 20 failures an hour', fu
         ->assertJsonPath('error.code', 'throttled');
 });
 
+test('a password holder gets at most 20 two-factor challenges an hour per account', function () {
+    $user = User::factory()->create(['two_factor_method' => 'totp', 'two_factor_secret' => (new Totp)->generateSecret()]);
+
+    // Four logins a minute stay under the per-minute cap; 202s are not failures.
+    foreach (range(1, 5) as $minute) {
+        foreach (range(1, 4) as $attempt) {
+            apiLogin($user)->assertStatus(202);
+        }
+        $this->travel(61)->seconds();
+    }
+
+    apiLogin($user)->assertStatus(429)->assertJsonPath('error.code', 'throttled');
+});
+
+test('a non-string email is a validation error, not a server error', function () {
+    $this->postJson('/api/v1/auth/login', ['email' => ['a@example.com'], 'password' => 'x', 'device_name' => 'p'])
+        ->assertStatus(422);
+});
+
 test('a suspended user cannot log in', function () {
     $user = User::factory()->create();
     $user->forceFill(['status' => 'suspended'])->save();
