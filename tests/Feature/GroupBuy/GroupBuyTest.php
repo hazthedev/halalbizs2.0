@@ -6,9 +6,12 @@ use App\Enums\GroupBuyTeamStatus;
 use App\Enums\PaymentMethod;
 use App\Exceptions\CheckoutException;
 use App\Livewire\Storefront\Checkout;
+use App\Livewire\Storefront\GroupBuy\Panel;
+use App\Livewire\Storefront\GroupBuy\Team;
 use App\Models\Address;
 use App\Models\GroupBuy;
 use App\Models\GroupBuyMember;
+use App\Models\GroupBuyTeam;
 use App\Models\Product;
 use App\Models\User;
 use App\Services\CartService;
@@ -207,6 +210,88 @@ test('a redeemed membership is not applied twice', function () {
     app(CheckoutService::class)->place($buyer, $address, PaymentMethod::Cod);
 
     // Buy the same variant again — group price is spent, normal price applies.
+    app(CartService::class)->addItem($buyer, $deal->variant, 1);
+    $second = app(CheckoutService::class)->place($buyer, $address, PaymentMethod::Cod);
+
+    expect($second->subOrders->first()->items->first()->unit_price_sen)->toBe(10_000);
+});
+
+// HBA-U08-02: one person cannot fill a team alone or repeat a deal.
+test('HBA-U08-02: a buyer who bought at the team price cannot start a second team on the same deal', function () {
+    [$buyer] = gbBuyer();
+    [$friend] = gbBuyer();
+    $deal = gbDeal(6000, 2);
+
+    foreach ([1, 2] as $round) {
+        Livewire::actingAs($buyer)->test(Panel::class, ['product' => $deal->product])->call('start', $deal->id);
+        $team = GroupBuyTeam::where('group_buy_id', $deal->id)->where('initiator_id', $buyer->id)->latest('id')->first();
+        Livewire::actingAs($friend)->test(Team::class, ['team' => $team])->call('join');
+        app(CartService::class)->addItem($buyer, $deal->variant->fresh(), 1);
+        Livewire::actingAs($buyer)->test(Checkout::class)->set('paymentMethod', 'cod')->call('placeOrder');
+    }
+
+    $teamPriceUnits = GroupBuyMember::where('user_id', $buyer->id)
+        ->where('status', GroupBuyMemberStatus::Purchased)
+        ->whereHas('team', fn ($q) => $q->where('group_buy_id', $deal->id))
+        ->count();
+
+    expect(GroupBuyTeam::where('group_buy_id', $deal->id)->where('initiator_id', $buyer->id)->count())->toBe(1)
+        ->and($teamPriceUnits)->toBe(1);
+});
+
+test('HBA-U08-02: a member of a live team cannot start or join another team on the same deal', function () {
+    $svc = app(GroupBuyService::class);
+    $deal = gbDeal(target: 3);
+    $user = User::factory()->create();
+    $svc->startTeam($user, $deal);
+    $other = $svc->startTeam(User::factory()->create(), $deal);
+
+    expect(fn () => $svc->startTeam($user, $deal))->toThrow(CheckoutException::class, __('You are already in a group for this deal, or have bought at its group price.'))
+        ->and(fn () => $svc->joinTeam($user, $other))->toThrow(CheckoutException::class)
+        ->and($other->fresh()->members()->count())->toBe(1)
+        // a different deal is fine
+        ->and($svc->startTeam($user, gbDeal(target: 3))->members()->count())->toBe(1);
+});
+
+test('HBA-U08-02: a buyer whose team expired unfilled can start again on the same deal', function () {
+    $svc = app(GroupBuyService::class);
+    $deal = gbDeal(target: 3);
+    $user = User::factory()->create();
+    $svc->startTeam($user, $deal)->update(['expires_at' => now()->subMinute()]);
+
+    expect($svc->startTeam($user, $deal)->status)->toBe(GroupBuyTeamStatus::Forming);
+});
+
+test('HBA-U08-02: an unverified account can neither start nor join a team', function () {
+    $svc = app(GroupBuyService::class);
+    $deal = gbDeal(target: 2);
+    $team = $svc->startTeam(User::factory()->create(), $deal);
+    $unverified = User::factory()->unverified()->create();
+
+    expect(fn () => $svc->joinTeam($unverified, $team))->toThrow(CheckoutException::class, __('Verify your email address to start or join a group buy.'))
+        ->and(fn () => $svc->startTeam($unverified, $deal))->toThrow(CheckoutException::class)
+        ->and($team->fresh()->status)->toBe(GroupBuyTeamStatus::Forming)
+        ->and($team->fresh()->members()->count())->toBe(1);
+
+    $unverified->markEmailAsVerified();
+    $svc->joinTeam($unverified->fresh(), $team);
+    expect($team->fresh()->status)->toBe(GroupBuyTeamStatus::Unlocked);
+});
+
+test('HBA-U08-02: checkout gives the group price once per deal even with a second unlocked membership', function () {
+    [$buyer, $address] = gbBuyer();
+    $deal = gbDeal(6000, 2);
+    $svc = app(GroupBuyService::class);
+    $team = $svc->startTeam($buyer, $deal);
+    $svc->joinTeam(User::factory()->create(), $team);
+    app(CartService::class)->addItem($buyer, $deal->variant, 1);
+    app(CheckoutService::class)->place($buyer, $address, PaymentMethod::Cod);
+
+    // A second unlocked seat on the same deal made before this fix (old data).
+    $old = GroupBuyTeam::create(['group_buy_id' => $deal->id, 'initiator_id' => $buyer->id, 'code' => 'OLDTEAM1',
+        'status' => GroupBuyTeamStatus::Unlocked, 'expires_at' => now()->addDay(), 'completed_at' => now()]);
+    $old->members()->create(['user_id' => $buyer->id, 'status' => GroupBuyMemberStatus::Joined]);
+
     app(CartService::class)->addItem($buyer, $deal->variant, 1);
     $second = app(CheckoutService::class)->place($buyer, $address, PaymentMethod::Cod);
 

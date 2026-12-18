@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\GroupBuyStatus;
+use App\Enums\GroupBuyTeamStatus;
 use App\Livewire\Seller\GroupBuys\Form;
 use App\Livewire\Storefront\GroupBuy\Panel;
 use App\Livewire\Storefront\GroupBuy\Team;
@@ -108,4 +109,17 @@ test('the group price must be below the current price', function () {
         ->set('endsAt', now()->addWeek()->format('Y-m-d\TH:i'))
         ->call('save')
         ->assertHasErrors('groupPrice');
+});
+
+test('HBA-U08-02: an unverified account joining from the team page is told to verify and does not count', function () {
+    $deal = gbUiDeal(6000, 2);
+    $team = app(GroupBuyService::class)->startTeam(User::factory()->create(), $deal);
+
+    Livewire::actingAs(User::factory()->unverified()->create())
+        ->test(Team::class, ['team' => $team])
+        ->call('join')
+        ->assertDispatched('toast', message: __('Verify your email address to start or join a group buy.'), type: 'error');
+
+    expect($team->fresh()->members()->count())->toBe(1)
+        ->and($team->fresh()->status)->toBe(GroupBuyTeamStatus::Forming);
 });

@@ -62,6 +62,8 @@ class GroupBuyService
         }
 
         return DB::transaction(function () use ($user, $deal) {
+            $this->ensureSeatFreeLocked($user, $deal->id);
+
             $team = GroupBuyTeam::create([
                 'group_buy_id' => $deal->id,
                 'initiator_id' => $user->id,
@@ -88,6 +90,8 @@ class GroupBuyService
             if ($locked === null || ! $locked->isForming()) {
                 throw new CheckoutException(__('This group can no longer be joined — start a new one.'));
             }
+
+            $this->ensureSeatFreeLocked($user, $locked->group_buy_id, $locked->id);
 
             return $this->addMemberLocked($locked, $user);
         });
@@ -160,7 +164,15 @@ class GroupBuyService
             // deal closes.
             ->where('group_buys.starts_at', '<=', now())
             ->where('group_buys.ends_at', '>=', now())
-            ->whereIn('group_buys.product_variant_id', $variantIds);
+            ->whereIn('group_buys.product_variant_id', $variantIds)
+            // HBA-U08-02: one team-price purchase per buyer per deal, even if
+            // older data left them a second unlocked seat on it.
+            ->whereNotExists(fn ($query) => $query->selectRaw('1')
+                ->from('group_buy_members as bought')
+                ->join('group_buy_teams as bought_teams', 'bought_teams.id', '=', 'bought.group_buy_team_id')
+                ->whereColumn('bought_teams.group_buy_id', 'group_buys.id')
+                ->where('bought.user_id', $user->id)
+                ->where('bought.status', GroupBuyMemberStatus::Purchased));
     }
 
     /** Mark a (locked) membership purchased, linking the sub-order. */
@@ -198,6 +210,40 @@ class GroupBuyService
         return GroupBuyTeam::where('status', GroupBuyTeamStatus::Forming)
             ->where('expires_at', '<=', now())
             ->update(['status' => GroupBuyTeamStatus::Expired]);
+    }
+
+    /**
+     * HBA-U08-02: only a verified account takes a seat, and one person holds
+     * at most one seat per deal: refused while they are in a forming
+     * (unexpired) or unlocked team on it, or bought on it. A team that expired
+     * unfilled does not count, so they may try again. The deal row lock
+     * serialises two tabs joining two teams of one deal. Lock order inside
+     * group-buy: team (join only) then deal.
+     */
+    private function ensureSeatFreeLocked(User $user, int $dealId, ?int $joiningTeamId = null): void
+    {
+        if (! $user->hasVerifiedEmail()) {
+            throw new CheckoutException(__('Verify your email address to start or join a group buy.'));
+        }
+
+        GroupBuy::whereKey($dealId)->lockForUpdate()->first();
+
+        $taken = GroupBuyMember::query()
+            ->join('group_buy_teams', 'group_buy_teams.id', '=', 'group_buy_members.group_buy_team_id')
+            ->where('group_buy_teams.group_buy_id', $dealId)
+            ->where('group_buy_members.user_id', $user->id)
+            ->when($joiningTeamId !== null, fn ($query) => $query->where('group_buy_teams.id', '!=', $joiningTeamId))
+            ->where(fn ($query) => $query
+                ->where('group_buy_members.status', GroupBuyMemberStatus::Purchased)
+                ->orWhere('group_buy_teams.status', GroupBuyTeamStatus::Unlocked)
+                ->orWhere(fn ($query) => $query
+                    ->where('group_buy_teams.status', GroupBuyTeamStatus::Forming)
+                    ->where('group_buy_teams.expires_at', '>', now())))
+            ->exists();
+
+        if ($taken) {
+            throw new CheckoutException(__('You are already in a group for this deal, or have bought at its group price.'));
+        }
     }
 
     /** @param  GroupBuyTeam  $team  MUST be locked by the caller */
