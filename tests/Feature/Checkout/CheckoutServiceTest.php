@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\ActorType;
+use App\Enums\CoinTransactionType;
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
 use App\Enums\SubOrderStatus;
@@ -8,7 +9,10 @@ use App\Enums\TaxClass;
 use App\Enums\VoucherScope;
 use App\Enums\VoucherType;
 use App\Exceptions\CheckoutException;
+use App\Exceptions\TotalChangedException;
 use App\Models\Address;
+use App\Models\CoinTransaction;
+use App\Models\FlashSale;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\SubOrder;
@@ -17,6 +21,7 @@ use App\Models\Voucher;
 use App\Notifications\SubOrderStatusNotification;
 use App\Services\CartService;
 use App\Services\CheckoutService;
+use App\Services\CoinService;
 use App\Services\OrderService;
 use App\Services\SubOrderStatusService;
 use Database\Seeders\RoleSeeder;
@@ -431,4 +436,69 @@ test('invalid status transitions are rejected', function () {
     expect(fn () => app(SubOrderStatusService::class)
         ->transition($subOrder, SubOrderStatus::Delivered, ActorType::Seller))
         ->toThrow(InvalidArgumentException::class);
+});
+
+test('HBT-10: a total that changed after the buyer saw it is refused and nothing moves', function () {
+    config(['coins.enabled' => true, 'coins.redemption_rate_sen' => 1]);
+    [$buyer, $address] = checkoutBuyer();
+    $product = Product::factory()->create(['cod_enabled' => true]);
+    $variant = $product->variants->first();
+    $variant->update(['price_sen' => 10000, 'sale_price_sen' => null, 'stock' => 5]);
+    $flash = FlashSale::create(['title' => 'HBT-10', 'starts_at' => now()->subHour(), 'ends_at' => now()->addHour(), 'is_active' => true])
+        ->items()->create(['product_variant_id' => $variant->id, 'promo_price_sen' => 2000, 'allocated_qty' => 1, 'per_buyer_limit' => 1, 'sold_qty' => 0]);
+    $voucher = Voucher::create([
+        'scope' => VoucherScope::Platform, 'code' => 'HBT10', 'type' => VoucherType::Fixed, 'value_sen' => 100,
+        'per_user_limit' => 1, 'starts_at' => now()->subDay(), 'ends_at' => now()->addDay(), 'is_active' => true,
+    ]);
+    app(CoinService::class)->credit($buyer, 300, CoinTransactionType::Earn);
+    cartWith($buyer, $product);
+
+    $checkout = app(CheckoutService::class);
+    $seen = $checkout->quote($buyer, $address, null, 'HBT10', null, 300, PaymentMethod::Cod)->grandTotalSen;
+
+    // Another buyer takes the last flash unit between paint and click.
+    $flash->update(['sold_qty' => 1]);
+
+    $refused = null;
+
+    try {
+        $checkout->place($buyer, $address, PaymentMethod::Cod, 'HBT10', coinsToRedeem: 300, expectedTotalSen: $seen);
+    } catch (TotalChangedException $e) {
+        $refused = $e;
+    }
+
+    $now = $checkout->quote($buyer, $address, null, 'HBT10', null, 300, PaymentMethod::Cod)->grandTotalSen;
+
+    expect($refused)->not->toBeNull()
+        ->and($refused->newTotalSen)->toBe($now)
+        ->and($now)->toBeGreaterThan($seen)
+        // Whole transaction rolled back: no order, stock, flash, voucher, coin or cart movement.
+        ->and(Order::count())->toBe(0)
+        ->and($variant->fresh()->stock)->toBe(5)
+        ->and($flash->fresh()->sold_qty)->toBe(1)
+        ->and($voucher->fresh()->used_count)->toBe(0)
+        ->and($voucher->usages()->count())->toBe(0)
+        ->and(app(CoinService::class)->balance($buyer))->toBe(300)
+        ->and(CoinTransaction::where('type', CoinTransactionType::Redeem)->count())->toBe(0)
+        ->and($buyer->cart->items()->count())->toBe(1);
+
+    // Confirming the new total goes through at exactly that total.
+    $order = $checkout->place($buyer, $address, PaymentMethod::Cod, 'HBT10', coinsToRedeem: 300, expectedTotalSen: $now);
+
+    expect($order->grand_total_sen)->toBe($now);
+});
+
+test('HBT-10: a total that went DOWN is refused too, so the buyer confirms the number charged', function () {
+    [$buyer, $address] = checkoutBuyer();
+    $product = Product::factory()->create(['cod_enabled' => true]);
+    $product->variants->first()->update(['price_sen' => 10000, 'sale_price_sen' => null, 'stock' => 5]);
+    cartWith($buyer, $product);
+
+    $checkout = app(CheckoutService::class);
+    $seen = $checkout->quote($buyer, $address, method: PaymentMethod::Cod)->grandTotalSen;
+    $product->variants->first()->update(['price_sen' => 8000]);
+
+    expect(fn () => $checkout->place($buyer, $address, PaymentMethod::Cod, expectedTotalSen: $seen))
+        ->toThrow(TotalChangedException::class)
+        ->and(Order::count())->toBe(0);
 });

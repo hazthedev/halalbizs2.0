@@ -1,20 +1,25 @@
 <?php
 
+use App\Enums\CoinTransactionType;
 use App\Enums\PaymentMethod;
 use App\Enums\VoucherScope;
 use App\Enums\VoucherType;
 use App\Livewire\Storefront\Checkout;
 use App\Models\Address;
+use App\Models\FlashSale;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\User;
 use App\Models\Voucher;
 use App\Services\CartService;
 use App\Services\CheckoutService;
+use App\Services\CoinService;
 use App\Settings\CodSettings;
 use App\Settings\Ipay88Settings;
+use App\Support\Money;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Support\Facades\RateLimiter;
+use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
 use Livewire\Livewire;
 
 beforeEach(fn () => $this->seed(RoleSeeder::class));
@@ -413,4 +418,61 @@ test('the success page shows the pending-payment banner for iPay88 orders', func
         ->assertOk()
         ->assertSee('Payment pending')
         ->assertSee('Complete your payment');
+});
+
+test('HBT-10: a flash price that ran out before the click places no order and shows the new total', function () {
+    [$buyer] = checkoutPageBuyer();
+    $variant = checkoutPageProduct(10000)->variants->first();
+    $flash = FlashSale::create(['title' => 'HBT-10', 'starts_at' => now()->subHour(), 'ends_at' => now()->addHour(), 'is_active' => true])
+        ->items()->create(['product_variant_id' => $variant->id, 'promo_price_sen' => 2000, 'allocated_qty' => 1, 'per_buyer_limit' => 1, 'sold_qty' => 0]);
+    app(CartService::class)->addItem($buyer, $variant, 1);
+
+    $page = Livewire::actingAs($buyer)->test(Checkout::class)
+        ->set('paymentMethod', 'cod')
+        ->assertViewHas('grandTotalSen', 2500);
+
+    // Another buyer takes the last flash unit between paint and click.
+    $flash->update(['sold_qty' => 1]);
+
+    $page->call('placeOrder')
+        ->assertNoRedirect()
+        ->assertViewHas('grandTotalSen', 10500)
+        ->assertSee(Money::format(10500));
+
+    expect(Order::count())->toBe(0)
+        ->and($variant->fresh()->stock)->toBe(10)
+        ->and($buyer->cart->items()->count())->toBe(1);
+
+    // The next click confirms the refreshed total and goes through.
+    $page->call('placeOrder');
+    $order = Order::firstOrFail();
+
+    $page->assertRedirect(route('checkout.success', ['order' => $order->order_no]));
+    expect($order->grand_total_sen)->toBe(10500);
+
+    // The seen total is server state: the browser cannot rewrite it.
+    expect(fn () => $page->set('seenTotalSen', 1))->toThrow(CannotUpdateLockedPropertyException::class);
+});
+
+test('HBT-10: the total-changed alert goes once the buyer changes the total, and stays while it still holds', function () {
+    config(['coins.enabled' => true, 'coins.redemption_rate_sen' => 1]);
+    [$buyer] = checkoutPageBuyer();
+    $product = checkoutPageProduct(10000);
+    $variant = $product->variants->first();
+    $flash = FlashSale::create(['title' => 'HBT-10', 'starts_at' => now()->subHour(), 'ends_at' => now()->addHour(), 'is_active' => true])
+        ->items()->create(['product_variant_id' => $variant->id, 'promo_price_sen' => 2000, 'allocated_qty' => 1, 'per_buyer_limit' => 1, 'sold_qty' => 0]);
+    app(CoinService::class)->credit($buyer, 300, CoinTransactionType::Earn);
+    app(CartService::class)->addItem($buyer, $variant, 1);
+
+    $page = Livewire::actingAs($buyer)->test(Checkout::class)->set('paymentMethod', 'cod');
+    $flash->update(['sold_qty' => 1]);
+
+    $page->call('placeOrder')->assertSee('The total changed to');
+
+    // A change that keeps the total keeps the alert; one that moves it drops it.
+    $page->set('sellerNotes.'.$product->store_id, 'Pack well')->assertSee('The total changed to');
+    $page->set('useCoins', true)->assertDontSee('The total changed to')->assertViewHas('grandTotalSen', 10200);
+
+    $page->call('placeOrder');
+    expect(Order::firstOrFail()->grand_total_sen)->toBe(10200);
 });

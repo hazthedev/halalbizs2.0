@@ -4,14 +4,14 @@ use App\Enums\GatewayPaymentStatus;
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
 use App\Enums\SubOrderStatus;
+use App\Enums\VoucherScope;
+use App\Enums\VoucherType;
 use App\Models\Address;
 use App\Models\Order;
 use App\Models\Payment;
 use App\Models\Product;
 use App\Models\User;
 use App\Models\Voucher;
-use App\Enums\VoucherScope;
-use App\Enums\VoucherType;
 use App\Services\CartService;
 use App\Services\CheckoutService;
 use App\Services\Ipay88Service;
@@ -425,4 +425,26 @@ test('POST checkout/quote applies a free-shipping voucher sent as shipping_code'
         ->assertOk()
         ->assertJsonPath('data.vouchers.shipping.code', 'FREESHIP')
         ->assertJsonPath('data.shipping_total_sen', 0);
+});
+
+test('HBT-10: an expected_total_sen that no longer matches is a 409 total_changed with the new total', function () {
+    [$user, $address, $http] = apiCheckoutBuyer();
+    $product = apiCheckoutCart($user);
+    $payload = ['address_id' => $address->id, 'payment_method' => 'cod'];
+
+    $seen = $http->postJson('/api/v1/checkout/quote', $payload)->json('data.grand_total_sen');
+    $product->variants->first()->update(['price_sen' => 12000]);
+    $now = app(CheckoutService::class)->quote($user, $address, method: PaymentMethod::Cod)->grandTotalSen;
+
+    $http->postJson('/api/v1/checkout/place', $payload + ['expected_total_sen' => $seen])
+        ->assertStatus(409)
+        ->assertJsonPath('error.code', 'total_changed')
+        ->assertJsonPath('error.total_sen', $now);
+
+    expect(Order::count())->toBe(0)
+        ->and($user->cart->items()->count())->toBe(1);
+
+    $http->postJson('/api/v1/checkout/place', $payload + ['expected_total_sen' => $now])
+        ->assertCreated()
+        ->assertJsonPath('data.total_sen', $now);
 });
