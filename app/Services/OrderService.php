@@ -249,11 +249,15 @@ class OrderService
                     $order = Order::whereKey($delivered->order_id)->lockForUpdate()->first();
 
                     if ($order->payment_method === PaymentMethod::Cod && $order->payment_status === PaymentStatus::Pending) {
+                        // HBT-11: a COD sibling in a return was delivered first, so its cash was collected (Refunded off Shipped needs a Paid order).
                         $allDeliveredOrBetter = $order->subOrders()
                             ->whereNotIn('status', [
                                 SubOrderStatus::Cancelled,
                                 SubOrderStatus::Delivered,
                                 SubOrderStatus::Completed,
+                                SubOrderStatus::ReturnRequested,
+                                SubOrderStatus::Returned,
+                                SubOrderStatus::Refunded,
                             ])
                             ->doesntExist();
 
