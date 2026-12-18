@@ -11,11 +11,12 @@ return [
      * (also the default English string), the display group, an input type
      * (text | textarea | date), and whether its value feeds Scout search.
      * Adding a key here is all it takes to surface a new field everywhere.
+     *
+     * No halal keys here (HBA-U09-01): the 'halal' group is filled only from
+     * the bound certificate RECORD when Product::halalVerdict() is 'verified'.
+     * Old halal_cert_* rows stay stored but are never shown or indexed.
      */
     'definitions' => [
-        'halal_cert_body' => ['label' => 'Halal certification body', 'group' => 'halal', 'type' => 'text', 'searchable' => true],
-        'halal_cert_number' => ['label' => 'Halal certificate number', 'group' => 'halal', 'type' => 'text', 'searchable' => false],
-        'halal_cert_expiry' => ['label' => 'Certificate valid until', 'group' => 'halal', 'type' => 'date', 'searchable' => false],
         'sirim_number' => ['label' => 'SIRIM registration number', 'group' => 'certification', 'type' => 'text', 'searchable' => true],
         'country_of_origin' => ['label' => 'Country of origin', 'group' => 'details', 'type' => 'text', 'searchable' => true],
         'ingredients' => ['label' => 'Ingredients', 'group' => 'details', 'type' => 'textarea', 'searchable' => true],
@@ -25,7 +26,8 @@ return [
         'expiry_date' => ['label' => 'Best before / expiry', 'group' => 'details', 'type' => 'date', 'searchable' => false],
     ],
 
-    // Display groups, in render order. 'halal' is the brass trust badge group.
+    // Display groups, in render order. 'halal' is the brass trust badge group,
+    // rows from HalalCertificate::certificationRows(), never seller text.
     'groups' => [
         'halal' => 'Halal certification',
         'certification' => 'Certifications',
