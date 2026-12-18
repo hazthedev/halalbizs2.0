@@ -56,6 +56,7 @@ Hướng dẫn này chỉ cách mở cửa hàng trên HalalBizs, đăng sản p
 13. Trong danh sách sản phẩm dùng **Edit**, **Duplicate**, **Boost**, **Delist** và **Relist**. Chọn sản phẩm rồi dùng **Delist selected**, hoặc **Delete drafts** (chỉ xoá bản nháp).
 14. **Bulk import**: chọn **Download template CSV**, điền vào, tải lên và chọn **Import products**. Mọi sản phẩm được nhập thành bản nháp. Xem lại từng cái rồi xuất bản.
 15. Boost: trong danh sách sản phẩm, chọn **Boost** ở một sản phẩm đang bán (Boosts không có trong menu). Ở trang **Boosts**, kiểm tra **Product**, chọn số **Days** rồi chọn **Boost now**. Phí được trừ từ thu nhập khả dụng và không hoàn lại nếu bạn huỷ.
+16. **Banned**: đội của sàn có thể cấm một sản phẩm, đang bán hoặc đang chờ duyệt, ví dụ khi sản phẩm không halal hoặc vi phạm quy định đăng bán. Sản phẩm rời khỏi gian hàng ngay và bạn nhận lý do qua email và trong ứng dụng. Bạn không thể sửa hay xuất bản sản phẩm bị cấm. Các đơn đã đặt không bị ảnh hưởng. Nếu đội của sàn gỡ lệnh cấm, sản phẩm quay về bản nháp của bạn, không lên bán lại: hãy sửa rồi xuất bản lại. Sản phẩm phải qua kiểm tra chứng nhận halal (và duyệt, nếu đang bật) như một sản phẩm mới. Liên hệ hỗ trợ nếu bạn cho rằng lệnh cấm là nhầm lẫn.
 
 ## 6. Chứng nhận halal và quy định ngày 2 tháng 12 năm 2026
 

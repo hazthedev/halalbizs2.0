@@ -378,6 +378,25 @@ test('QA11: a revoked permission kills an in-flight admin snapshot (moderation a
         ->and($product->fresh()->status)->toBe(ProductStatus::PendingReview);
 });
 
+test('HBT-14: without products.moderate a replayed ban or unban is 403 and changes nothing', function () {
+    $admin = apAdmin(['products.moderate']);
+    $live = Product::factory()->create(['status' => ProductStatus::Live]);
+    $banned = Product::factory()->create(['status' => ProductStatus::Banned]);
+
+    $this->actingAs(apAdmin(['sellers.manage']))->get(route('admin.catalog.moderation'))->assertForbidden();
+
+    $snapshot = apSnapshot(test()->actingAs($admin)->get(route('admin.catalog.moderation', ['tab' => 'live']))->getContent(), 'admin.catalog.moderation');
+    $admin->syncPermissions(['sellers.manage']);
+    test()->actingAs($admin->fresh());
+
+    foreach ([['startBan', [$live->id]], ['confirmBan', []], ['unban', [$banned->id]]] as [$method, $params]) {
+        expect(apReplay($snapshot, $method, $params)->getStatusCode())->toBe(403, $method);
+    }
+
+    expect($live->fresh()->status)->toBe(ProductStatus::Live)
+        ->and($banned->fresh()->status)->toBe(ProductStatus::Banned);
+});
+
 test('QA12: a buyer replaying a leaked admin snapshot cannot moderate a product', function () {
     $admin = apAdmin(['products.moderate']);
     $product = Product::factory()->create(['status' => ProductStatus::PendingReview]);

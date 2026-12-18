@@ -9,6 +9,14 @@
         </div>
     @endunless
 
+    {{-- Tabs: the review queue, or every product on sale (HBT-14: take one down) --}}
+    @php $onLive = $tab === 'live'; @endphp
+    <nav class="flex gap-1 overflow-x-auto border-b border-line" aria-label="{{ __('Filter by status') }}">
+        @foreach (['pending' => __('Pending review'), 'live' => __('Live')] as $key => $label)
+            <x-ui.tab wire:click="$set('tab', '{{ $key }}')" wire:key="tab-{{ $key }}" :active="$key === 'live' ? $onLive : ! $onLive">{{ $label }}</x-ui.tab>
+        @endforeach
+    </nav>
+
     {{-- Filters --}}
     @php $fieldClass = 'block min-h-11 w-full rounded-[var(--radius-control)] border border-line-strong bg-surface px-3 text-[13px] text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald'; @endphp
     <x-ui.card class="p-3">
@@ -50,21 +58,22 @@
 
     {{-- Bulk actions --}}
     <x-ui.table.bulk-bar :selected="$selected">
-        <x-ui.button wire:click="bulkApprove">{{ __('Approve selected') }}</x-ui.button>
-        <x-ui.button variant="secondary" wire:click="startBulkReject">{{ __('Reject selected') }}</x-ui.button>
-        <x-ui.button variant="danger" wire:click="bulkBan"
-                wire:confirm="{{ __('Ban the selected products? They disappear from the storefront and the sellers are notified.') }}">
-            {{ __('Ban selected') }}
-        </x-ui.button>
+        @unless ($onLive)
+            <x-ui.button wire:click="bulkApprove">{{ __('Approve selected') }}</x-ui.button>
+            <x-ui.button variant="secondary" wire:click="startBulkReject">{{ __('Reject selected') }}</x-ui.button>
+        @endunless
+        <x-ui.button variant="danger" wire:click="startBulkBan">{{ __('Ban selected') }}</x-ui.button>
     </x-ui.table.bulk-bar>
 
     {{-- Pending queue --}}
     <x-ui.table.per-page />
 
     <x-ui.card class="overflow-x-auto">
-        <x-ui.table-skeleton wire:loading wire:target="search, store, category, dateFrom, dateTo, resetFilters, sortBy, perPage" />
-        <div wire:loading.remove wire:target="search, store, category, dateFrom, dateTo, resetFilters, sortBy, perPage">
-        @if ($pending->isEmpty())
+        <x-ui.table-skeleton wire:loading wire:target="tab, search, store, category, dateFrom, dateTo, resetFilters, sortBy, perPage" />
+        <div wire:loading.remove wire:target="tab, search, store, category, dateFrom, dateTo, resetFilters, sortBy, perPage">
+        @if ($pending->isEmpty() && $onLive)
+            <x-ui.empty-state :title="__('No live products')" :message="__('Products on sale appear here. Select Ban to take one down.')" />
+        @elseif ($pending->isEmpty())
             <x-ui.empty-state :title="__('Queue clear')" :message="__('Products waiting for review appear here the moment sellers submit them.')" />
         @else
             <table class="w-full min-w-[880px] text-[13px]">
@@ -79,7 +88,7 @@
                         <th scope="col" class="px-3 py-6.5 font-medium">{{ __('Category') }}</th>
                         <x-ui.table.sortable field="price" :sort="$sort" :direction="$direction" class="px-3 py-6.5 text-right font-medium">{{ __('Price') }}</x-ui.table.sortable>
                         <th scope="col" class="px-3 py-6.5 font-medium">{{ __('Status') }}</th>
-                        <x-ui.table.sortable field="submitted" default="asc" :sort="$sort" :direction="$direction">{{ __('Submitted') }}</x-ui.table.sortable>
+                        <x-ui.table.sortable field="submitted" default="asc" :sort="$sort" :direction="$direction">{{ $onLive ? __('Updated') : __('Submitted') }}</x-ui.table.sortable>
                         <th scope="col" class="px-3 py-6.5 text-right font-medium">{{ __('Actions') }}</th>
                     </tr>
                 </thead>
@@ -103,16 +112,17 @@
                                     —
                                 @endif
                             </td>
-                            <td class="px-3 py-2"><x-ui.badge variant="warn">{{ $product->status->label() }}</x-ui.badge></td>
+                            <td class="px-3 py-2"><x-ui.badge :variant="$onLive ? 'sale' : 'warn'">{{ $product->status->label() }}</x-ui.badge></td>
                             <td class="px-3 py-2 whitespace-nowrap text-[12px] text-ink-soft">{{ $product->updated_at->diffForHumans() }}</td>
                             <td class="px-3 py-2">
                                 <div class="flex items-center justify-end gap-1">
-                                    <button type="button" wire:click="approve({{ $product->id }})" wire:loading.attr="disabled"
-                                            class="inline-flex min-h-11 items-center rounded-[var(--radius-control)] px-2 font-medium text-emerald hover:text-emerald-deep focus-visible:ring-2 focus-visible:ring-emerald">{{ __('Approve') }}</button>
-                                    <button type="button" wire:click="startReject({{ $product->id }})"
-                                            class="inline-flex min-h-11 items-center rounded-[var(--radius-control)] px-2 font-medium text-ink-soft hover:text-ink focus-visible:ring-2 focus-visible:ring-emerald">{{ __('Reject') }}</button>
-                                    <button type="button" wire:click="ban({{ $product->id }})"
-                                            wire:confirm="{{ __('Ban ":name"? It disappears from the storefront and the seller is notified.', ['name' => $product->getTranslation('name', 'en')]) }}"
+                                    @unless ($onLive)
+                                        <button type="button" wire:click="approve({{ $product->id }})" wire:loading.attr="disabled"
+                                                class="inline-flex min-h-11 items-center rounded-[var(--radius-control)] px-2 font-medium text-emerald hover:text-emerald-deep focus-visible:ring-2 focus-visible:ring-emerald">{{ __('Approve') }}</button>
+                                        <button type="button" wire:click="startReject({{ $product->id }})"
+                                                class="inline-flex min-h-11 items-center rounded-[var(--radius-control)] px-2 font-medium text-ink-soft hover:text-ink focus-visible:ring-2 focus-visible:ring-emerald">{{ __('Reject') }}</button>
+                                    @endunless
+                                    <button type="button" wire:click="startBan({{ $product->id }})"
                                             class="inline-flex min-h-11 items-center rounded-[var(--radius-control)] px-2 font-medium text-danger hover:bg-danger-tint focus-visible:ring-2 focus-visible:ring-emerald">{{ __('Ban') }}</button>
                                 </div>
                             </td>
@@ -134,7 +144,7 @@
         <x-ui.section-heading :title="__('Banned products')" />
         <x-ui.card class="overflow-x-auto">
             @if ($banned->isEmpty())
-                <x-ui.empty-state :title="__('No banned products')" :message="__('Products you ban from the queue above are listed here for reference.')" />
+                <x-ui.empty-state :title="__('No banned products')" :message="__('Products you ban are listed here. Lift ban sends one back to the seller\'s drafts.')" />
             @else
                 <table class="w-full min-w-[720px] text-[13px]">
                     <thead>
@@ -145,6 +155,7 @@
                             <th scope="col" class="px-3 py-6.5 text-right font-medium">{{ __('Price') }}</th>
                             <th scope="col" class="px-3 py-6.5 font-medium">{{ __('Status') }}</th>
                             <th scope="col" class="px-3 py-6.5 font-medium">{{ __('Banned') }}</th>
+                            <th scope="col" class="px-3 py-6.5 text-right font-medium">{{ __('Actions') }}</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -164,6 +175,11 @@
                                 </td>
                                 <td class="px-3 py-2"><x-ui.badge variant="danger">{{ $product->status->label() }}</x-ui.badge></td>
                                 <td class="px-3 py-2 whitespace-nowrap text-[12px] text-ink-soft">{{ $product->updated_at->diffForHumans() }}</td>
+                                <td class="px-3 py-2 text-right">
+                                    <button type="button" wire:click="unban({{ $product->id }})"
+                                            wire:confirm="{{ __('Lift the ban on ":name"? It goes back to the seller\'s drafts; the seller must publish it again.', ['name' => $product->getTranslation('name', 'en')]) }}"
+                                            class="inline-flex min-h-11 items-center rounded-[var(--radius-control)] px-2 font-medium text-ink-soft hover:text-ink focus-visible:ring-2 focus-visible:ring-emerald">{{ __('Lift ban') }}</button>
+                                </td>
                             </tr>
                         @endforeach
                     </tbody>
@@ -176,10 +192,13 @@
     @if ($rejectOpen)
         <div class="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-emerald-night/40 p-4 sm:p-8" wire:click.self="cancelReject">
             <x-ui.card class="w-full max-w-lg shadow-pop">
-                <form wire:submit="confirmReject">
+                @php $banning = $reasonFor === 'ban'; @endphp
+                <form wire:submit="{{ $banning ? 'confirmBan' : 'confirmReject' }}">
                     <div class="border-b border-line px-5 py-4">
                         <h2 class="font-display text-lg font-medium">
-                            {{ trans_choice('{1}Reject product|[2,*]Reject :count products', count($rejectIds), ['count' => count($rejectIds)]) }}
+                            {{ $banning
+                                ? trans_choice('{1}Ban product|[2,*]Ban :count products', count($rejectIds), ['count' => count($rejectIds)])
+                                : trans_choice('{1}Reject product|[2,*]Reject :count products', count($rejectIds), ['count' => count($rejectIds)]) }}
                         </h2>
                     </div>
                     <div class="space-y-2 px-5 py-4">
@@ -188,13 +207,13 @@
                                   placeholder="{{ __('e.g. Images are blurry — re-shoot on a plain background.') }}"
                                   class="block w-full rounded-[var(--radius-control)] border bg-surface px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-faint focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald {{ $errors->has('rejectReason') ? 'border-danger' : 'border-line-strong' }}"></textarea>
                         @error('rejectReason')<p class="text-[13px] text-danger">{{ $message }}</p>@enderror
-                        <p class="text-[13px] text-ink-faint">{{ __('The product moves back to drafts and the seller gets this reason by email and in-app.') }}</p>
+                        <p class="text-[13px] text-ink-faint">{{ $banning ? __('The product leaves the storefront at once and the seller gets this reason by email and in-app. Orders already placed are not changed.') : __('The product moves back to drafts and the seller gets this reason by email and in-app.') }}</p>
                     </div>
                     <div class="flex items-center justify-end gap-2 border-t border-line px-5 py-4">
                         <button type="button" wire:click="cancelReject" class="inline-flex min-h-11 items-center rounded-[var(--radius-control)] px-3 text-[13px] font-medium text-ink-soft hover:text-ink focus-visible:ring-2 focus-visible:ring-emerald">{{ __('Cancel') }}</button>
                         <button type="submit" wire:loading.attr="disabled"
                                 class="inline-flex min-h-11 items-center justify-center gap-2 rounded-[var(--radius-control)] bg-danger px-4 py-2.5 text-sm font-medium text-white hover:opacity-90 focus-visible:ring-2 focus-visible:ring-emerald disabled:cursor-not-allowed disabled:opacity-50">
-                            {{ __('Reject and notify') }}
+                            {{ $banning ? __('Ban and notify') : __('Reject and notify') }}
                         </button>
                     </div>
                 </form>
