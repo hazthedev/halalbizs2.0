@@ -173,7 +173,7 @@ function platformFreeShipping(string $code): void
 }
 
 /** @param  array<int, array{0: int, 1: int, 2: int}>  $stores  [price_sen, qty, flat shipping_sen] */
-function codMultiDelivered(array $stores, ?string $platformCode = null, ?string $shippingCode = null, int $coins = 0, bool $deliver = true): Order
+function codMultiDelivered(array $stores, ?string $platformCode = null, ?string $shippingCode = null, int $coins = 0, bool $deliver = true, bool $ship = true): Order
 {
     $buyer = User::factory()->create();
     $buyer->assignRole('buyer');
@@ -194,7 +194,7 @@ function codMultiDelivered(array $stores, ?string $platformCode = null, ?string 
     $order = app(CheckoutService::class)->place($buyer, $address, PaymentMethod::Cod, $platformCode, shippingCode: $shippingCode, coinsToRedeem: $coins);
 
     $status = app(SubOrderStatusService::class);
-    foreach ($order->subOrders as $sub) {
+    foreach ($ship ? $order->subOrders : [] as $sub) {
         $status->transition($sub->fresh(), SubOrderStatus::Processing, ActorType::Seller);
         $status->transition($sub->fresh(), SubOrderStatus::Shipped, ActorType::Seller);
         $deliver && app(OrderService::class)->markDelivered($sub->fresh(), ActorType::System);
@@ -354,4 +354,35 @@ test('HBT-11: the ledger is the same whether the return overlaps the last delive
     // A: refunded before completion, seller owes the 20500 cash. B: 20500 - 1000 - 20500.
     expect($run(true))->toBe($run(false))
         ->and($run(true))->toBe([-20_500, -1_000, 20_500, PaymentStatus::Paid]);
+});
+
+test('HBT-11: the last open COD sibling cancelled after the other was delivered settles the order once', function () {
+    Event::fake([OrderPaid::class]);
+    $order = codMultiDelivered([[10_000, 2, 500], [10_000, 2, 500]], ship: false);
+    [$a, $b] = $order->subOrders->sortBy('id')->values()->all();
+    $status = app(SubOrderStatusService::class);
+    $status->transition($a->fresh(), SubOrderStatus::Processing, ActorType::Seller);
+    $status->transition($a->fresh(), SubOrderStatus::Shipped, ActorType::Seller);
+    app(OrderService::class)->markDelivered($a->fresh(), ActorType::System);
+    expect($order->fresh()->payment_status)->toBe(PaymentStatus::Pending);
+
+    app(OrderService::class)->cancel($b->fresh(), ActorType::Seller);
+
+    $order->refresh();
+    expect($order->payment_status)->toBe(PaymentStatus::Paid)
+        ->and($order->paid_at)->not->toBeNull()
+        ->and($order->payment->status)->toBe(GatewayPaymentStatus::Success);
+    Event::assertDispatchedTimes(OrderPaid::class, 1);
+});
+
+test('HBT-11: a COD order with nothing delivered is not settled by a cancel', function () {
+    Event::fake([OrderPaid::class]);
+    $order = codMultiDelivered([[10_000, 2, 500], [10_000, 2, 500]], ship: false);
+
+    foreach ($order->subOrders as $sub) {
+        app(OrderService::class)->cancel($sub->fresh(), ActorType::Buyer);
+    }
+
+    expect($order->fresh()->payment_status)->toBe(PaymentStatus::Pending);
+    Event::assertNotDispatched(OrderPaid::class);
 });
