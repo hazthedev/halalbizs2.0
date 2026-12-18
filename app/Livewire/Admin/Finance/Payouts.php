@@ -100,6 +100,7 @@ class Payouts extends Component
     {
         $this->rejectingId = $payoutId;
         $this->rejectReason = '';
+        $this->reset('payingId', 'paidReference'); // one row form open at a time
         $this->resetValidation();
     }
 
@@ -131,6 +132,8 @@ class Payouts extends Component
 
         $payout->update(['processed_by' => auth()->id()]);
 
+        $this->selected = array_values(array_diff($this->selected, [(string) $payout->id]));
+
         $this->reset('rejectingId', 'rejectReason');
 
         $this->dispatch('toast', message: __(':no rejected — funds return to the seller\'s available balance.', ['no' => $payout->payout_no]));
@@ -140,6 +143,7 @@ class Payouts extends Component
     {
         $this->payingId = $payoutId;
         $this->paidReference = '';
+        $this->reset('rejectingId', 'rejectReason'); // one row form open at a time
         $this->resetValidation();
     }
 
