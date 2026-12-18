@@ -5,6 +5,7 @@ namespace App\Livewire\Seller\Products;
 use App\Enums\ProductStatus;
 use App\Exceptions\ProductPublishBlockedException;
 use App\Livewire\Concerns\CurrentStore;
+use App\Livewire\Concerns\WithTable;
 use App\Models\Category;
 use App\Models\Product;
 use App\Services\ProductWriteService;
@@ -16,7 +17,6 @@ use InvalidArgumentException;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Url;
 use Livewire\Component;
-use App\Livewire\Concerns\WithTable;
 
 /**
  * Seller products index (docs/07 §A3) — store-scoped datagrid with
@@ -58,6 +58,13 @@ class Index extends Component
     public function duplicate(int $productId): void
     {
         $product = $this->ownProduct($productId)->load(['options.values', 'variants']);
+
+        // HBT-14: a copy would bring a banned listing back as a fresh draft without the admin lifting the ban.
+        if ($product->status === ProductStatus::Banned) {
+            $this->dispatch('toast', message: __('This product is banned. Ask an admin to lift the ban.'));
+
+            return;
+        }
 
         DB::transaction(function () use ($product) {
             $copy = $product->replicate(['slug', 'sold_count', 'rating_avg', 'rating_count', 'published_at', 'deleted_at']);

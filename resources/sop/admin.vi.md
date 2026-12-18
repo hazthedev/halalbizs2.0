@@ -55,7 +55,9 @@ Mọi danh sách hoạt động giống nhau: ô tìm kiếm và bộ lọc ở 
 4. Quy định bắt đầu từ ngày 2 tháng 12 năm 2026. Trên bản live, các danh mục bắt buộc là **Food & Snacks**, **Groceries & Pantry**, **Drinks**, **Home & Living > Groceries**, **Cosmetics & Care** và **Pharma & Supplements**.
 5. Chọn **Create category** hoặc **Save changes**.
 6. Các menu danh mục liên quan: **Attributes**, **Brands**, **Reviews** (sắp xếp theo **Rating** hoặc **Posted**, ẩn đánh giá không phù hợp) và **Moderation**. Danh sách **Attributes** và **Brands** có ô tìm kiếm, tiêu đề cột có thể sắp xếp và **Rows per page** ở góc trên bên phải bảng.
-7. **Moderation**: khi **New products need admin approval before going live** bật (System > Settings), sản phẩm mới chờ ở đây. Chọn **Approve**, hoặc **Reject** kèm lý do (sản phẩm quay về bản nháp và người bán nhận lý do), hoặc **Ban** để gỡ. Bạn có thể xử lý hàng loạt bằng **Approve selected**, **Reject selected**, **Ban selected**.
+7. **Moderation** có hai thẻ. **Pending review**: khi **New products need admin approval before going live** bật (System > Settings), sản phẩm mới chờ ở đây. Chọn **Approve**, hoặc **Reject** kèm lý do (sản phẩm quay về bản nháp và người bán nhận lý do). Bạn có thể xử lý hàng loạt bằng **Approve selected** và **Reject selected**. **Live**: mọi sản phẩm đang bán, với cùng ô tìm kiếm và bộ lọc.
+8. Để gỡ một sản phẩm, chọn **Ban** ở dòng của nó (ở thẻ nào cũng được), hoặc đánh dấu nhiều sản phẩm rồi chọn **Ban selected**. Viết lý do cho người bán rồi chọn **Ban and notify**. Sản phẩm rời khỏi gian hàng, kết quả tìm kiếm và ứng dụng ngay lập tức, người mua không thể thanh toán sản phẩm đó nữa. Người bán nhận lý do qua email và trong ứng dụng. Các đơn đã đặt không thay đổi.
+9. **Banned products** (dưới bảng) liệt kê các lệnh cấm gần nhất. Chọn **Lift ban** để gỡ lệnh cấm. Sản phẩm quay về bản nháp của người bán, không bao giờ lên bán ngay: người bán phải mở và xuất bản lại, và sản phẩm phải qua kiểm tra chứng nhận halal (và duyệt, nếu đang bật) như mọi sản phẩm mới. Người bán được báo qua email và trong ứng dụng.
 
 ## 6. Hoa hồng
 
