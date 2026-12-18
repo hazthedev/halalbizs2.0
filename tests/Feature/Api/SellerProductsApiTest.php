@@ -4,6 +4,7 @@ use App\Enums\ProductStatus;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\StockMovement;
+use App\Services\ProductWriteService;
 use App\Settings\ModerationSettings;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Http\UploadedFile;
@@ -386,4 +387,28 @@ test('approval on: a draft stays draft and a delisted product stays delisted whe
         sellerApiAs($seller)->patchJson("/api/v1/seller/products/{$product->id}", ['name' => ['en' => 'Edited']])
             ->assertOk()->assertJsonPath('data.status', $status->value);
     }
+});
+
+test('approval on: a stock-only PATCH of a live product also goes back to review (the web form has no price/stock exemption)', function () {
+    sellerApiApproval(true);
+    $seller = sellerApiUser();
+    $product = Product::factory()->create(['store_id' => $seller->store->id, 'status' => ProductStatus::Live]);
+
+    sellerApiAs($seller)->patchJson("/api/v1/seller/products/{$product->id}", ['stock' => 40])
+        ->assertOk()
+        ->assertJsonPath('data.status', 'pending_review')
+        ->assertJsonPath('data.stock_total', 40);
+});
+
+test('approval on: an edit made on a stale copy does not overwrite a ban that landed after the read', function () {
+    sellerApiApproval(true);
+    $seller = sellerApiUser();
+    $product = Product::factory()->create(['store_id' => $seller->store->id, 'status' => ProductStatus::Live]);
+
+    $stale = Product::find($product->id); // what the controller read: live
+    Product::whereKey($product->id)->update(['status' => ProductStatus::Banned->value]); // admin bans in between
+
+    app(ProductWriteService::class)->update($stale, ['name' => ['en' => 'Edited']]);
+
+    expect($product->fresh()->status)->toBe(ProductStatus::Banned);
 });

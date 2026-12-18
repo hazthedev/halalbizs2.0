@@ -93,6 +93,12 @@ class ProductWriteService
     public function update(Product $product, array $data): Product
     {
         return DB::transaction(function () use ($product, $data) {
+            // Lock the row and work on it as it is NOW (like Form::save): a ban
+            // or delist that landed after the caller read the product must not
+            // be overwritten by backToReview() below, and two PATCHes queue.
+            $locked = Product::whereKey($product->getKey())->lockForUpdate()->firstOrFail();
+            $product->setRawAttributes($locked->getAttributes(), true);
+
             $this->fill($product, $data);
             $product->save();
 
