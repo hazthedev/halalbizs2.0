@@ -5,6 +5,8 @@ use App\Livewire\Storefront\Auth\Login;
 use App\Livewire\Storefront\Auth\TwoFactorChallenge;
 use App\Models\User;
 use App\Notifications\TwoFactorCodeNotification;
+use App\Services\OtpService;
+use App\Services\TwoFactorVerifier;
 use App\Support\Totp;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Auth\Notifications\ResetPassword;
@@ -433,6 +435,39 @@ test('2FA: requests with an unknown or expired challenge never spend an account\
     $challenge = apiLogin($user)->assertStatus(202)->json('data.two_factor.challenge');
     $this->postJson('/api/v1/auth/two-factor', ['challenge' => $challenge, 'code' => $totp->code($secret), 'device_name' => 'pest-phone'])
         ->assertOk();
+});
+
+// Check-then-count let parallel posts on several challenges all pass one stale
+// check (up to one extra guess per open challenge). The app now counts the try
+// before the verifier runs, so a parallel request already sees it.
+test('2FA: the app counts a try against the account before the code is checked', function () {
+    $totp = new Totp;
+    $secret = $totp->generateSecret();
+    $user = User::factory()->create(['two_factor_method' => 'totp', 'two_factor_secret' => $secret]);
+    $wrong = fn () => $totp->code($secret) === '123456' ? '654321' : '123456';
+    $seen = new ArrayObject;
+
+    app()->instance(TwoFactorVerifier::class, new class(new Totp, app(OtpService::class), $seen) extends TwoFactorVerifier
+    {
+        public function __construct(Totp $totp, OtpService $otp, private ArrayObject $seen)
+        {
+            parent::__construct($totp, $otp);
+        }
+
+        public function check(User $user, string $code): ?string
+        {
+            $this->seen[] = RateLimiter::attempts(self::accountKey($user));
+
+            return parent::check($user, $code);
+        }
+    });
+
+    $challenge = apiLogin($user)->assertStatus(202)->json('data.two_factor.challenge');
+    $this->postJson('/api/v1/auth/two-factor', ['challenge' => $challenge, 'code' => $wrong(), 'device_name' => 'pest-phone'])->assertStatus(422);
+    $this->postJson('/api/v1/auth/two-factor', ['challenge' => $challenge, 'code' => $totp->code($secret), 'device_name' => 'pest-phone'])->assertOk();
+
+    expect($seen->getArrayCopy())->toBe([1, 2])
+        ->and(RateLimiter::attempts('two-factor-user:'.$user->id))->toBe(0);
 });
 
 // ── Logout, forgot password, resend ─────────────────────────────────────

@@ -140,19 +140,20 @@ class AuthController extends Controller
             }
 
             // Per-account ceiling shared with the web step (HBA-U02-01): a new
-            // challenge does not bring new guesses. Checked before the code, so
-            // over the cap a right code gets the same 429 as a wrong one.
+            // challenge does not bring new guesses. The try is counted BEFORE
+            // the code is checked (the hit is atomic), so parallel posts on
+            // several challenges cannot all pass one stale check; a right code
+            // clears the count below. Over the cap a right code gets the same
+            // 429 as a wrong one.
             $accountKey = TwoFactorVerifier::accountKey($user);
 
-            if (RateLimiter::tooManyAttempts($accountKey, TwoFactorVerifier::ACCOUNT_MAX_MISSES)) {
+            if (RateLimiter::hit($accountKey, TwoFactorVerifier::ACCOUNT_MISS_DECAY_SECONDS) > TwoFactorVerifier::ACCOUNT_MAX_MISSES) {
                 Cache::forget($key);
 
                 throw new ThrottleRequestsException(headers: ['Retry-After' => RateLimiter::availableIn($accountKey)]);
             }
 
             if (($error = $verifier->check($user, $data['code'])) !== null) {
-                RateLimiter::hit($accountKey, TwoFactorVerifier::ACCOUNT_MISS_DECAY_SECONDS);
-
                 // Five misses end the challenge; the next try starts from the
                 // password again, behind the login limiter.
                 if (++$pending['attempts'] >= self::CHALLENGE_MAX_ATTEMPTS) {

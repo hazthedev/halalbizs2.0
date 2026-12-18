@@ -16,8 +16,9 @@ class TwoFactorVerifier
 {
     /**
      * Wrong second-factor codes allowed per ACCOUNT, web step and app
-     * together, in one hour (HBA-U02-01). Both callers check this bucket
-     * before the code, hit it on a miss and clear it on success.
+     * together, in one hour (HBA-U02-01). The web step checks this bucket
+     * before the code and hits it on a miss; the app hits it before the code
+     * (so parallel posts cannot pass one stale check). Both clear it on success.
      */
     public const ACCOUNT_MAX_MISSES = 20;
 
