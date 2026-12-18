@@ -11,6 +11,7 @@ use App\Models\Store;
 use App\Models\StoreDocument;
 use App\Models\User;
 use App\Notifications\SellerApplicationDecision;
+use App\Notifications\StoreReinstated;
 use App\Notifications\StoreSuspended;
 use App\Services\LedgerService;
 use Database\Seeders\RoleSeeder;
@@ -178,6 +179,7 @@ test('a store can be suspended with a reason and reinstated', function () {
     Notification::fake();
 
     $store = Store::factory()->approved()->create();
+    $store->user->assignRole('seller');
 
     $component = Livewire::actingAs(sellersAdmin())
         ->test(StoreDetail::class, ['store' => $store])
@@ -203,8 +205,49 @@ test('a store can be suspended with a reason and reinstated', function () {
     $store->refresh();
 
     expect($store->status)->toBe(StoreStatus::Approved)
-        ->and($store->rejection_reason)->toBeNull();
+        ->and($store->rejection_reason)->toBeNull()
+        ->and($store->user->hasRole('seller'))->toBeTrue();
+
+    Notification::assertSentTo($store->user, StoreReinstated::class);
 });
+
+// HBT-15 (HBA-U10-01): Reinstate only undoes a suspension, never approves.
+test('reinstate refuses a store that is not suspended and writes nothing', function (StoreStatus $status) {
+    Notification::fake();
+    $store = Store::factory()->create([
+        'status' => $status,
+        'approved_at' => $status === StoreStatus::Approved ? now() : null,
+        'rejection_reason' => 'Kept as is',
+    ]);
+
+    Livewire::actingAs(sellersAdmin())->test(StoreDetail::class, ['store' => $store])
+        ->call('reinstate')
+        ->assertDispatched('toast', type: 'error');
+
+    expect($store->fresh())->status->toBe($status)->rejection_reason->toBe('Kept as is');
+    Notification::assertNothingSent();
+})->with(['pending' => StoreStatus::Pending, 'rejected' => StoreStatus::Rejected, 'approved' => StoreStatus::Approved]);
+
+test('a never-approved store goes back to its own status on reinstate, never live', function (StoreStatus $before) {
+    Notification::fake();
+    $owner = User::factory()->create();
+    $store = Store::factory()->create(['user_id' => $owner->id, 'status' => $before]);
+    $admin = sellersAdmin();
+
+    Livewire::actingAs($admin)->test(StoreDetail::class, ['store' => $store])
+        ->set('suspendReason', 'Parked while we check things')->call('suspend');
+    expect($store->fresh()->status)->toBe(StoreStatus::Suspended);
+
+    Livewire::actingAs($admin)->test(StoreDetail::class, ['store' => $store->fresh()])
+        ->call('reinstate')
+        ->assertDispatched('toast');
+
+    expect($store->fresh()->status)->toBe($before)
+        ->and($owner->fresh()->hasRole('seller'))->toBeFalse();
+    Notification::assertNotSentTo($owner, StoreReinstated::class);
+    // No redirect loop: the owner's status page renders.
+    $this->actingAs($owner->fresh())->get(route('seller.status'))->assertOk();
+})->with(['pending' => StoreStatus::Pending, 'rejected' => StoreStatus::Rejected]);
 
 test('the commission override saves, clears and validates the range', function () {
     $store = Store::factory()->approved()->create();

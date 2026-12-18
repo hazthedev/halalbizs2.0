@@ -18,7 +18,7 @@ class LiveController extends Controller
             return ApiResponse::ok([]);
         }
 
-        return ApiResponse::ok(LiveSession::query()->live()
+        return ApiResponse::ok(LiveSession::query()->live()->visibleToBuyers()
             ->with('store:id,name,slug')
             ->latest('started_at')
             ->limit(50)
@@ -35,13 +35,13 @@ class LiveController extends Controller
     }
 
     /**
-     * One room, same visibility as the web route (/live/{slug}: any status,
-     * 404 only when the feature is off). Rail = the store-visible products
+     * One room, same visibility as the web route (/live/{slug}: any status;
+     * 404 when the feature is off or the store is not approved). Rail = the store-visible products
      * (Product::live), the shape every other product list uses.
      */
     public function show(LiveSession $session): JsonResponse
     {
-        abort_unless(config('live.enabled', true), 404);
+        abort_unless(config('live.enabled', true) && $session->isVisibleToBuyers(), 404);
 
         $video = LiveVideoUrl::parse($session->video_url);
         $session->load('store:id,name,slug');

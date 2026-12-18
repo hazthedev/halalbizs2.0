@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Models\HalalCertificate;
 use App\Models\Product;
 use App\Services\LiveSessionService;
 use App\Settings\CodSettings;
@@ -61,9 +62,10 @@ class ProductResource extends JsonResource
         return $data + [
             // Traceability rows the web PDP shows beside the certificate.
             'halal_batch_code' => $this->halal_batch_code,
-            // The number as printed on the listing — the web table's fallback
-            // "Certificate" row when no certificate record is bound.
-            'halal_cert_number' => $this->halal_cert_number,
+            // The app's "Certificate" row. The record's number only when the
+            // verdict is verified, like the cart (HBA-U09-01): the product row
+            // keeps a number after its certificate is unbound or rejected.
+            'halal_cert_number' => $this->halalVerdict() === 'verified' ? $this->halalCertificate->number : null,
             'halal_packed_on' => $this->halal_packed_on?->toDateString(),
             'metafields' => $this->metafieldGroups(),
             // Web codAvailable: purchasing on + the product's flag + the platform's COD switch.
@@ -169,7 +171,10 @@ class ProductResource extends JsonResource
 
     /**
      * x-product-metafields: groups in config order (the 'halal' group is the
-     * web's "Halal certification" box), empty groups dropped.
+     * web's "Halal certification" box), empty groups dropped. The halal rows
+     * come from the certificate record and only when the web PDP shows its
+     * certificate block (halalBlockCertificate); old seller-typed halal_cert_*
+     * rows are not in the registry (HBA-U09-01).
      *
      * @return list<array{key: string, label: string, rows: list<array{label: string, value: string}>}>
      */
@@ -182,16 +187,42 @@ class ProductResource extends JsonResource
         $values = $this->metafields->keyBy('key');
         $definitions = collect(config('metafields.definitions', []));
 
+        $cert = $this->halalBlockCertificate();
+        $halal = $cert !== null
+            ? collect($cert->certificationRows())->map(fn ($value, $label) => ['label' => $label, 'value' => $value])->values()->all()
+            : [];
+
         return collect(config('metafields.groups', []))
             ->map(fn (string $label, string $group) => [
                 'key' => $group,
                 'label' => __($label),
-                'rows' => $definitions->filter(fn ($d) => ($d['group'] ?? 'details') === $group)->keys()
+                'rows' => $group === 'halal' ? $halal : $definitions->filter(fn ($d) => ($d['group'] ?? 'details') === $group)->keys()
                     ->map(fn ($key) => $values->get($key))->filter()
                     ->map(fn ($row) => ['label' => $row->label(), 'value' => (string) $row->value])
                     ->values()->all(),
             ])
             ->filter(fn (array $group) => $group['rows'] !== [])
             ->values()->all();
+    }
+
+    /**
+     * The record behind the web PDP's certificate block: the same rule as $cert
+     * in storefront/product-detail.blade.php (verified, and for a WHIP record:
+     * WHIP's last answer verified, product not admin-allowed or unmatched).
+     * Keep the two in step so web and app show the same halal group.
+     */
+    private function halalBlockCertificate(): ?HalalCertificate
+    {
+        $cert = $this->halalCertificate;
+
+        if ($this->halalVerdict() !== 'verified' || ($cert->source === 'whip' && (
+            $cert->whip_answer !== 'verified'
+            || in_array($this->id, $cert->whip_allowed_product_ids ?? [], true)
+            || in_array($this->id, $cert->whip_unmatched_product_ids ?? [], true)
+        ))) {
+            return null;
+        }
+
+        return $cert;
     }
 }

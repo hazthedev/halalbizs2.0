@@ -24,13 +24,21 @@ class Room extends Component
 
     public function mount(LiveSession $session): void
     {
-        abort_unless(config('live.enabled', true), 404);
+        abort_unless(config('live.enabled', true) && $session->isVisibleToBuyers(), 404);
 
         $this->session = $session->load([
             'store',
             'products.media', 'products.variants',
             'featuredProduct.media', 'featuredProduct.variants',
         ]);
+    }
+
+    /** HBT-16: a buyer already in the room leaves on the next poll once the store is no longer approved. */
+    public function hydrate(): void
+    {
+        if (! $this->session->isVisibleToBuyers()) {
+            $this->redirectRoute('live.index', navigate: true);
+        }
     }
 
     public function render(): View

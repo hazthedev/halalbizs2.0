@@ -63,12 +63,12 @@
             <h2 class="text-sm font-medium">{{ __('Moderation') }}</h2>
 
             @if ($store->status === \App\Enums\StoreStatus::Suspended)
-                <p class="mt-2 text-[13px] text-ink-soft">{{ __('Reinstating puts the shop and its live listings back on the storefront.') }}</p>
+                <p class="mt-2 text-[13px] text-ink-soft">{{ $store->approved_at ? __('Reinstating puts the shop and its live listings back on the storefront.') : __('This store was never approved: reinstating returns it to its application status, not to the storefront.') }}</p>
                 <div class="mt-3">
                     <x-ui.button
                         variant="secondary"
                         wire:click="reinstate"
-                        wire:confirm="{{ __('Reinstate this store? It goes back to approved and live immediately.') }}"
+                        wire:confirm="{{ $store->approved_at ? __('Reinstate this store? It goes back to approved and live immediately.') : __('Reinstate this store? It goes back to its application status and does not go live.') }}"
                         wire:loading.attr="disabled">
                         {{ __('Reinstate store') }}
                     </x-ui.button>

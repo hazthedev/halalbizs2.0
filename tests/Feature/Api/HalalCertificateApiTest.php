@@ -69,10 +69,15 @@ test('product detail carries the certificate panel, scope, traceability and the 
         ->assertJsonPath('data.halal.register_url', route('certificate.register', ['no' => $cert->number]))
         ->assertJsonPath('data.halal_batch_code', 'B-2211')
         ->assertJsonPath('data.halal_packed_on', '2026-10-01')
-        ->assertJsonPath('data.halal_cert_number', 'MY-JKM-PRINTED-1')
+        // The record's number, never the product row or a typed metafield (HBA-U09-01).
+        ->assertJsonPath('data.halal_cert_number', $cert->number)
         ->assertJsonPath('data.metafields.0.key', 'halal')
         ->assertJsonPath('data.metafields.0.label', 'Halal certification')
-        ->assertJsonPath('data.metafields.0.rows.0', ['label' => 'Halal certification body', 'value' => 'JAKIM'])
+        ->assertJsonPath('data.metafields.0.rows', [
+            ['label' => 'Halal certification body', 'value' => 'Department of Islamic Development Malaysia'],
+            ['label' => 'Halal certificate number', 'value' => $cert->number],
+            ['label' => 'Certificate valid until', 'value' => $cert->valid_to->format('j M Y')],
+        ])
         ->assertJsonPath('data.metafields.1.key', 'details')
         ->assertJsonPath('data.metafields.1.rows.0.value', 'Malaysia');
 
@@ -85,13 +90,40 @@ test('product detail carries the certificate panel, scope, traceability and the 
 test('a lapsed certificate reads lapsed, an unapproved one pending, none at all is null', function () {
     $lapsed = hcApiProduct(hcApiCert(['valid_from' => now()->subYears(3), 'valid_to' => now()->subDay()]));
     $pending = hcApiProduct(hcApiCert([], CertificateStatus::Pending));
-    $none = hcApiProduct(null);
+    // HBA-U09-01: typed halal text with no record is not certification.
+    $none = hcApiProduct(null, ['halal_cert_number' => 'MY-JKM-TYPED-1']);
+    $none->metafields()->create(['key' => 'halal_cert_body', 'value' => 'JAKIM-FAKE']);
 
     $this->getJson("/api/v1/products/{$lapsed->slug}")->assertJsonPath('data.halal.verdict', 'lapsed');
     $this->getJson("/api/v1/products/{$pending->slug}")->assertJsonPath('data.halal.verdict', 'pending');
     $this->getJson("/api/v1/products/{$none->slug}")
         ->assertJsonPath('data.halal', null)
+        ->assertJsonPath('data.halal_cert_number', null)
         ->assertJsonPath('data.metafields', []);
+});
+
+// HBT-09 gate: the app's halal group follows the web PDP's certificate block,
+// which hides a WHIP record whose last answer is not verified and a product an
+// admin allowed past WHIP's list (ruling 16 will change both together).
+test('the halal group is absent wherever the web product page hides its certificate block', function () {
+    $whip = ['source' => 'whip', 'whip_synced_at' => now(), 'whip_answer' => 'verified'];
+    $allowed = hcApiCert();
+    $allowed->forceFill($whip)->save();
+    $allowedProduct = hcApiProduct($allowed);
+    $allowed->forceFill(['whip_allowed_product_ids' => [$allowedProduct->id]])->save();
+    $noLongerVouched = hcApiCert();
+    $noLongerVouched->forceFill(['whip_answer' => 'expired'] + $whip)->save();
+    $matched = hcApiCert();
+    $matched->forceFill($whip)->save();
+
+    foreach ([$allowedProduct, hcApiProduct($noLongerVouched)] as $product) {
+        $this->getJson("/api/v1/products/{$product->slug}")
+            ->assertJsonPath('data.halal.verdict', 'verified')
+            ->assertJsonPath('data.metafields', []);
+    }
+
+    $this->getJson('/api/v1/products/'.hcApiProduct($matched)->slug)
+        ->assertJsonPath('data.metafields.0.key', 'halal');
 });
 
 test('every product list carries the verdict for the card badge', function () {

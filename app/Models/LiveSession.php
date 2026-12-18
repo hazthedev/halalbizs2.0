@@ -60,4 +60,17 @@ class LiveSession extends Model
     {
         $query->where('status', LiveSessionStatus::Live);
     }
+
+    /** HBT-16: the one buyer-visibility rule (web hub, room, API, live badges): the store is approved. */
+    #[Scope]
+    protected function visibleToBuyers(Builder $query): void
+    {
+        $query->whereHas('store', fn (Builder $store) => $store->approved());
+    }
+
+    /** Fresh check for a session already loaded (room mount and poll, API room). */
+    public function isVisibleToBuyers(): bool
+    {
+        return static::query()->visibleToBuyers()->whereKey($this->getKey())->exists();
+    }
 }

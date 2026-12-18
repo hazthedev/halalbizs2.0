@@ -6,6 +6,7 @@ use App\Enums\LedgerEntryStatus;
 use App\Enums\PaymentStatus;
 use App\Enums\StoreStatus;
 use App\Enums\SubOrderStatus;
+use App\Services\LiveSessionService;
 use App\Support\ReservedSubdomains;
 use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
@@ -15,6 +16,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Spatie\Activitylog\Models\Concerns\LogsActivity;
 use Spatie\Activitylog\Support\LogOptions;
 use Spatie\MediaLibrary\HasMedia;
@@ -111,6 +114,9 @@ class Store extends Model implements HasMedia
 
         static::creating($guard);
         static::updating($guard);
+
+        // HBT-16: a status change adds or drops the store's live badge now, not after the 60 s badge cache.
+        static::updated(fn (Store $store) => $store->wasChanged('status') && DB::afterCommit(fn () => Cache::forget(LiveSessionService::LIVE_CACHE_KEY)));
     }
 
     /** Public storefront URL on the store's own subdomain. */
