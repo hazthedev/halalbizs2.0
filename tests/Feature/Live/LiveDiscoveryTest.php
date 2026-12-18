@@ -2,6 +2,7 @@
 
 use App\Enums\LiveSessionStatus;
 use App\Enums\ProductStatus;
+use App\Enums\StoreStatus;
 use App\Livewire\Seller\LiveSessions\Form;
 use App\Livewire\Storefront\Listing;
 use App\Livewire\Storefront\Live\Room;
@@ -212,4 +213,26 @@ it('mirrors the web room: ended is still served as not live, unknown slug or fea
 
     config(['live.enabled' => false]);
     $this->getJson("/api/v1/live/{$ended->slug}")->assertNotFound();
+});
+
+// HBT-16 (HBA-U10-03): a store that is not approved has no session a buyer can see.
+it('hides every session of a suspended store from the hub, the room, the api and the live pill', function () {
+    $store = Store::factory()->approved()->create();
+    $live = discoverySession($store);
+    $live->update(['title' => 'Banned stream Xq']);
+    LiveSession::create([
+        'store_id' => $store->id, 'title' => 'Banned upcoming Xq', 'slug' => 'banned-upcoming-xq',
+        'status' => LiveSessionStatus::Scheduled, 'scheduled_for' => now()->addDay(),
+    ]);
+    $room = Livewire::test(Room::class, ['session' => $live])->assertSee('Banned stream Xq');
+
+    $store->forceFill(['status' => StoreStatus::Suspended])->save();
+    Cache::forget('live.store-ids');
+
+    $room->call('$refresh')->assertRedirect(route('live.index')); // a buyer already in the room leaves on the next poll
+    $this->get(route('live.index'))->assertOk()->assertDontSee('Banned stream Xq')->assertDontSee('Banned upcoming Xq');
+    $this->get(route('live.room', $live->slug))->assertNotFound();
+    $this->getJson('/api/v1/live')->assertOk()->assertJsonCount(0, 'data');
+    $this->getJson("/api/v1/live/{$live->slug}")->assertNotFound();
+    expect(app(LiveSessionService::class)->liveStoreIds())->toBe([]);
 });

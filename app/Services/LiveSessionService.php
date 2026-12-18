@@ -35,7 +35,7 @@ class LiveSessionService
             return [];
         }
 
-        return Cache::remember(self::LIVE_CACHE_KEY, 60, fn () => LiveSession::query()->live()
+        return Cache::remember(self::LIVE_CACHE_KEY, 60, fn () => LiveSession::query()->live()->visibleToBuyers()
             ->orderBy('started_at')->orderBy('id')
             ->pluck('slug', 'store_id')->all());
     }

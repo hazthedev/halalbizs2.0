@@ -22,12 +22,12 @@ class Index extends Component
     public function render(): View
     {
         return view('livewire.storefront.live.index', [
-            'liveNow' => LiveSession::query()->live()
+            'liveNow' => LiveSession::query()->live()->visibleToBuyers()
                 ->with('store')
                 ->withCount('products')
                 ->latest('started_at')
                 ->get(),
-            'upcoming' => LiveSession::query()
+            'upcoming' => LiveSession::query()->visibleToBuyers()
                 ->where('status', LiveSessionStatus::Scheduled)
                 ->whereNotNull('scheduled_for')
                 ->where('scheduled_for', '>', now())
