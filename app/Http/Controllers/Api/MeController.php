@@ -103,6 +103,12 @@ class MeController extends Controller
             return ApiResponse::error('forbidden', __('Admin accounts sign in on the website.'), 403);
         }
 
+        // A buyer-only (Muslim Hub partner) token opens buyer pages only, and never a seller's web session.
+        if ($request->user()->usesBuyerOnlyToken()
+            && (! in_array($to, AppWebSignInController::BUYER_DESTINATIONS, true) || $request->user()->hasRole('seller'))) {
+            return ApiResponse::error('buyer_token', __('This sign-in can only buy. Use the HalalBizs website for this page.'), 403);
+        }
+
         // Another buyer's order is "not found", as everywhere else in the API.
         abort_if($id !== null && ! AppWebSignInController::ownsSubOrder($request->user(), $id), 404);
 

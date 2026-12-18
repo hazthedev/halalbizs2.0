@@ -18,8 +18,10 @@ class PreviewDrafts
 {
     public function handle(Request $request, Closure $next): Response
     {
+        $viewer = $request->user() ?? auth('sanctum')->user();
         app(ContentDrafts::class)->previewing = $request->boolean('preview')
-            && (bool) ($request->user() ?? auth('sanctum')->user())?->can('cms.manage');
+            && (bool) $viewer?->can('cms.manage')
+            && ! $viewer->usesBuyerOnlyToken();
 
         $previewing = app(ContentDrafts::class)->previewing;
 

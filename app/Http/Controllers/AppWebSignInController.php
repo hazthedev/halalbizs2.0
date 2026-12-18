@@ -36,6 +36,9 @@ class AppWebSignInController extends Controller
     /** Destinations whose route takes a sub-order id: the buyer must own it (as InvoiceController::buyer). */
     public const SUB_ORDER_DESTINATIONS = ['invoice'];
 
+    /** What a buyer-only (Muslim Hub partner) token may open. */
+    public const BUYER_DESTINATIONS = ['support', 'invoice'];
+
     private const TTL_MINUTES = 5;
 
     /**

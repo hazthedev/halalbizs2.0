@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
+use Laravel\Sanctum\PersonalAccessToken;
 use Spatie\Permission\Traits\HasRoles;
 
 class User extends Authenticatable implements MustVerifyEmail
@@ -147,6 +148,21 @@ class User extends Authenticatable implements MustVerifyEmail
     {
         $this->tokens()->delete();
         $this->deviceTokens()->delete();
+    }
+
+    /**
+     * True when this request runs on a restricted bearer token (abilities set
+     * and no '*'): today only the Muslim Hub partner token (`buyer`). Such a
+     * token may buy, never reach the seller centre, staff preview or a seller
+     * web session. Web sessions and ordinary app tokens ('*') are not restricted.
+     */
+    public function usesBuyerOnlyToken(): bool
+    {
+        $token = $this->currentAccessToken();
+
+        return $token instanceof PersonalAccessToken
+            && is_array($token->abilities)
+            && ! in_array('*', $token->abilities, true);
     }
 
     public function isSuspended(): bool

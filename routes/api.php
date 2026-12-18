@@ -16,6 +16,7 @@ use App\Http\Controllers\Api\LiveController;
 use App\Http\Controllers\Api\MeController;
 use App\Http\Controllers\Api\NotificationController;
 use App\Http\Controllers\Api\OrderController;
+use App\Http\Controllers\Api\Partner\HubController as PartnerHubController;
 use App\Http\Controllers\Api\Seller\DashboardController as SellerDashboardController;
 use App\Http\Controllers\Api\Seller\EarningsController as SellerEarningsController;
 use App\Http\Controllers\Api\Seller\OrderController as SellerOrderController;
@@ -170,4 +171,15 @@ Route::prefix('v1')->name('api.')->group(function () {
             Route::post('/reviews/{review}/reply', [SellerReviewController::class, 'reply'])->name('reviews.reply');
         });
     });
+});
+
+/*
+| Partner: Muslim Hub (docs/API.md). Server to server only: the Hub's API
+| links its users to HalalBizs accounts and receives buyer-only tokens. The
+| limiter runs before the key check so a key guesser is slowed too.
+*/
+Route::prefix('v1/partner/hub')->name('api.partner.hub.')->middleware(['throttle:hub-partner', 'partner.hub'])->group(function () {
+    Route::post('/users/link', [PartnerHubController::class, 'link'])->name('users.link');
+    Route::post('/users/{hubUserId}/token', [PartnerHubController::class, 'token'])->where('hubUserId', PartnerHubController::HUB_USER_ID_PATTERN)->name('users.token');
+    Route::delete('/users/{hubUserId}/link', [PartnerHubController::class, 'unlink'])->where('hubUserId', PartnerHubController::HUB_USER_ID_PATTERN)->name('users.unlink');
 });

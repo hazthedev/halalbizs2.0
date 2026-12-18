@@ -8,6 +8,7 @@ use App\Http\Middleware\AuthenticateBrowserSession;
 use App\Http\Middleware\EnsureAdmin;
 use App\Http\Middleware\EnsureSeller;
 use App\Http\Middleware\HandleUrlRedirects;
+use App\Http\Middleware\HubPartnerKey;
 use App\Http\Middleware\PreviewDrafts;
 use App\Http\Middleware\SecurityHeaders;
 use App\Http\Middleware\SellerApi;
@@ -145,6 +146,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'verified.api' => ApiVerified::class,
             'suspended.api' => ApiNotSuspended::class,
             'seller.api' => SellerApi::class,
+            'partner.hub' => HubPartnerKey::class,
         ]);
 
         // The `auth` middleware bounces guests before a section guard runs, so

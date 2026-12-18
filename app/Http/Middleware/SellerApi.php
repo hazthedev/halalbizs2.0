@@ -18,6 +18,12 @@ class SellerApi
     public function handle(Request $request, Closure $next): Response
     {
         $user = $request->user();
+
+        // The Muslim Hub partner token is buyer-only, whatever the account's roles.
+        if ($user?->usesBuyerOnlyToken()) {
+            return ApiResponse::error('buyer_token', __('This sign-in can only buy. Use the HalalBizs app or website for the seller centre.'), 403);
+        }
+
         $store = $user?->store;
 
         if ($store !== null && $store->status === StoreStatus::Suspended) {

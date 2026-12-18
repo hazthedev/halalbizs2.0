@@ -17,6 +17,7 @@
 9. [Outbound webhooks](#9-outbound-webhooks)
 10. [Quick start](#10-quick-start)
 11. [Route index](#11-route-index)
+12. [Partner: Muslim Hub](#12-partner-muslim-hub)
 
 ---
 
@@ -81,7 +82,7 @@ Authorization: Bearer <your-token>
 - A token is issued by `POST /auth/register`, `POST /auth/login` (when no second factor is required), `POST /auth/two-factor`, and `PUT /me/password` (a fresh token replaces the revoked ones).
 - The response carries the plain token once: `{"data": {"token": "<id>|<secret>", "user": { … }}}`. It cannot be read again. Store it in secure storage.
 - The token's name is the `device_name` you send (max 100 characters). Use something that helps a user recognise the install.
-- **Abilities.** Tokens are created with Sanctum's default ability `*`. The API does not define or check narrower abilities. What a user may do is decided by role (see 2.5), not by token scope.
+- **Abilities.** Tokens from register, login and two-factor are created with Sanctum's default ability `*`; what such a user may do is decided by role (see 2.5). The one exception is the Muslim Hub partner token (section 12): name `muslim-hub`, abilities `["buyer"]`. A token without `*` is buyer-only whatever the account's roles: every `/seller/*` route answers 403 `buyer_token`, `?preview=1` is ignored, and `POST /me/web-sign-in-link` allows only `support` and `invoice`, and nothing for an account with the seller role (403 `buyer_token`).
 - **Lifetime.** Tokens expire after `SANCTUM_EXPIRATION` minutes; the code default is `60 * 24 * 60` = 86 400 minutes = **60 days** (`config/sanctum.php`). The deployed value is an environment setting. **UNVERIFIED:** the production value of `SANCTUM_EXPIRATION`. There is **no refresh endpoint**: when a call returns 401 `unauthenticated`, discard the token and sign in again.
 - **Logout** (`POST /auth/logout`) deletes only the current token. Other devices stay signed in.
 - **Suspended accounts.** A suspended user's tokens stop working at once (the request gets 401 and the token is deleted), and login is refused with a validation error on `email`.
@@ -2072,4 +2073,61 @@ Every route registered under `/api` (from `php artisan route:list --path=api`, 9
 | GET | `/wishlist` | Signed in | 6.9 |
 | POST | `/wishlist/{product}` | Signed in | 6.9 |
 
-**Internal, not for integrators.** The routes outside `/api` that the app flow touches are described in section 7 only so a client can follow the payment hand-off (`/app/pay/{order_no}` and `/app/pay/{order_no}/return`, both signed URLs the API issues). The iPay88 callback URLs, courier tracking webhook receivers, the one-time web sign-in page (`/app/sign-in`) and the deploy hook are internal and are not part of this API. There are no internal or operations endpoints under `/api/v1`.
+**Internal, not for integrators.** The routes outside `/api` that the app flow touches are described in section 7 only so a client can follow the payment hand-off (`/app/pay/{order_no}` and `/app/pay/{order_no}/return`, both signed URLs the API issues). The iPay88 callback URLs, courier tracking webhook receivers, the one-time web sign-in page (`/app/sign-in`) and the deploy hook are internal and are not part of this API. Apart from the server-to-server partner routes in section 12 (`/partner/hub/*`, shared key, not for apps), there are no internal or operations endpoints under `/api/v1`.
+
+---
+
+## 12. Partner: Muslim Hub
+
+Server to server only. The Muslim Hub's API (`hub.weststar-globaltech.com`) links its signed-in users to HalalBizs accounts so a Hub user never types a HalalBizs password in the Hub, and the Hub app never calls `/auth/register` or `/auth/login`. Owner decision 2026-12-18 (Hub ruling L48-1). Code: `routes/api.php` (last group), `App\Http\Middleware\HubPartnerKey`, `App\Http\Controllers\Api\Partner\HubController`, `App\Services\HubPartnerLinker`.
+
+**Auth.** `Authorization: Bearer <HUB_PARTNER_KEY>`. The key is the `.env` value `HUB_PARTNER_KEY` (read through `config('services.hub.partner_key')`), compared in constant time. A configured key that is empty or shorter than 32 characters refuses every call, so an unset `.env` keeps the routes closed. A wrong or missing key answers 401 `unauthenticated`. The same key is set on the Hub's API host.
+
+**Rate limit.** `hub-partner`: 120 requests per minute per connection, checked before the key (a key guesser is slowed too). 429 as in section 3.
+
+**Audit.** Every call writes one log line `hub-partner` with `hub_user_id`, `action` (`link`, `token`, `unlink`, or the route name on a refused key), `result` (`created`, `existing`, `issued`, `revoked`, `nothing_linked`, an error code, or `unauthorized`) and `halalbizs_user_id` when known. Never the key, a token or an email.
+
+**Token.** Name `muslim-hub`, abilities `["buyer"]` (buyer-only, see 2.1), normal Sanctum lifetime (`SANCTUM_EXPIRATION`). One live `muslim-hub` token per account: every issue revokes the earlier `muslim-hub` tokens. Tokens the user created by signing in elsewhere are never touched.
+
+**Account markers.** `users.hub_user_id` (the Hub user's public id, unique, cleared on unlink) and `users.source` (`muslim_hub` on accounts the Hub created, NULL otherwise). Migration `2026_12_18_090000_add_hub_link_to_users` (reversible).
+
+### POST `/partner/hub/users/link`
+
+Body:
+
+| Field | Rules |
+|---|---|
+| `email` | required, email, max 255. Matched case-insensitively. |
+| `name` | required, max 255. Used only when an account is created. |
+| `hub_user_id` | required, 1 to 64 of `A-Z a-z 0-9 _ -`. |
+| `email_verified_at` | required, date. The Hub has verified the address; a created account is marked verified with this time and no verification mail is sent. |
+| `phone` | optional, max 30. Used only when an account is created. |
+
+- No account with that email: one is created (role `buyer`, a random password nobody knows, `password_set_at` NULL so the bank form points to Forgot password, `source` `muslim_hub`). **201** `{"halalbizs_user_id", "token", "created": true}`.
+- An account exists: it is linked as it is (password, roles, verification state unchanged). Admins and sellers may link; their token is still buyer-only. **200** with `"created": false`.
+- **409** `account_suspended` (suspended account), `account_deleted` (deleted account), `hub_link_conflict` (that account is linked to another Hub user, or this Hub user to another account). No token.
+- **422** `validation_failed` with `fields`.
+
+```json
+{ "ok": true, "data": { "halalbizs_user_id": 4821, "token": "<id>|<secret>", "created": true } }
+```
+
+### POST `/partner/hub/users/{hub_user_id}/token`
+
+Re-issues the `muslim-hub` token (the Hub calls it after a HalalBizs 401), revoking the previous one. **200** `{"halalbizs_user_id", "token"}`; **404** `not_linked`; **409** `account_suspended` or `account_deleted`.
+
+### DELETE `/partner/hub/users/{hub_user_id}/link`
+
+Revokes the `muslim-hub` tokens and clears `hub_user_id`. Never deletes the HalalBizs account. Idempotent: **200** `{"revoked": <count>}` (0 when nothing is linked).
+
+### Security note
+
+HalalBizs trusts the Hub's email verification: a Hub user whose verified email matches an existing HalalBizs account gets a buyer token for that account without its password. The owner accepted this on 2026-12-18 by ordering background linking. Mitigations: a strong shared key (32+ characters, constant-time compare, refused when unset), buyer-only abilities (no seller centre, staff preview or seller web session), an audit line per call, revocation on unlink, and the `hub-partner` rate limit. An existing account's password and verification state are never changed by a link.
+
+### Rollout (operator)
+
+1. Merge the PR and deploy as usual.
+2. Set `HUB_PARTNER_KEY` in the live `.env` (generate with `openssl rand -hex 32`; the same value goes to the Hub's API host).
+3. `php artisan migrate --force` (adds `users.hub_user_id`, `users.source`).
+4. `php artisan config:cache` and `php artisan route:cache`.
+

@@ -160,6 +160,11 @@ class AppServiceProvider extends ServiceProvider
         // creation and the verification-email spend that comes with it.
         RateLimiter::for('api-register', fn (Request $request) => Limit::perHour(5)->by('register:'.ClientIp::bucket($request->ip())));
 
+        // Muslim Hub partner API: the Hub's server is one caller, so 120/min per
+        // connection is ample; it also slows a wrong-key guesser (the limiter
+        // runs before the key check).
+        RateLimiter::for('hub-partner', fn (Request $request) => Limit::perMinute(120)->by('hub-partner:'.ClientIp::bucket($request->ip())));
+
         // Mobile checkout and reviews mirror the web's hand-kept buckets
         // (Checkout::place 5/hour, ReviewOrder::submit 3/min), keyed per user.
         RateLimiter::for('api-checkout', fn (Request $request) => Limit::perHour(5)->by('api-checkout:'.$request->user()?->id));

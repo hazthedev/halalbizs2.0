@@ -94,6 +94,13 @@ return [
     // phone_number_id are set; otherwise the app keeps logging (dev). Set these
     // in the server .env after creating the WhatsApp number + an approved
     // "authentication" template in Meta Business Manager. See AppServiceProvider.
+    // Muslim Hub partner API (docs/API.md "Partner: Muslim Hub"): the shared
+    // bearer key the Hub's server sends to /api/v1/partner/hub/*. Empty or
+    // shorter than 32 characters = every partner call answers 401.
+    'hub' => [
+        'partner_key' => env('HUB_PARTNER_KEY'),
+    ],
+
     'whatsapp' => [
         'token' => env('WHATSAPP_TOKEN'),
         'phone_number_id' => env('WHATSAPP_PHONE_NUMBER_ID'),
