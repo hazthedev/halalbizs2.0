@@ -61,9 +61,10 @@ class ProductResource extends JsonResource
         return $data + [
             // Traceability rows the web PDP shows beside the certificate.
             'halal_batch_code' => $this->halal_batch_code,
-            // The number as printed on the listing — the web table's fallback
-            // "Certificate" row when no certificate record is bound.
-            'halal_cert_number' => $this->halal_cert_number,
+            // The app's "Certificate" row. The record's number only when the
+            // verdict is verified, like the cart (HBA-U09-01): the product row
+            // keeps a number after its certificate is unbound or rejected.
+            'halal_cert_number' => $this->halalVerdict() === 'verified' ? $this->halalCertificate->number : null,
             'halal_packed_on' => $this->halal_packed_on?->toDateString(),
             'metafields' => $this->metafieldGroups(),
             // Web codAvailable: purchasing on + the product's flag + the platform's COD switch.
@@ -169,7 +170,9 @@ class ProductResource extends JsonResource
 
     /**
      * x-product-metafields: groups in config order (the 'halal' group is the
-     * web's "Halal certification" box), empty groups dropped.
+     * web's "Halal certification" box), empty groups dropped. The halal rows
+     * come from the certificate record and only when the verdict is verified;
+     * old seller-typed halal_cert_* rows are not in the registry (HBA-U09-01).
      *
      * @return list<array{key: string, label: string, rows: list<array{label: string, value: string}>}>
      */
@@ -182,11 +185,15 @@ class ProductResource extends JsonResource
         $values = $this->metafields->keyBy('key');
         $definitions = collect(config('metafields.definitions', []));
 
+        $halal = $this->halalVerdict() === 'verified'
+            ? collect($this->halalCertificate->certificationRows())->map(fn ($value, $label) => ['label' => $label, 'value' => $value])->values()->all()
+            : [];
+
         return collect(config('metafields.groups', []))
             ->map(fn (string $label, string $group) => [
                 'key' => $group,
                 'label' => __($label),
-                'rows' => $definitions->filter(fn ($d) => ($d['group'] ?? 'details') === $group)->keys()
+                'rows' => $group === 'halal' ? $halal : $definitions->filter(fn ($d) => ($d['group'] ?? 'details') === $group)->keys()
                     ->map(fn ($key) => $values->get($key))->filter()
                     ->map(fn ($row) => ['label' => $row->label(), 'value' => (string) $row->value])
                     ->values()->all(),

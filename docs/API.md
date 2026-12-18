@@ -419,7 +419,7 @@ Conventions used below:
   "halal_batch_code": "B2611",
   "halal_cert_number": "MY-JKM-0000-0000",
   "halal_packed_on": "2026-11-20",
-  "metafields": [ { "key": "halal", "label": "Halal certification", "rows": [ { "label": "Certifier", "value": "JAKIM" } ] } ],
+  "metafields": [ { "key": "halal", "label": "Halal certification", "rows": [ { "label": "Halal certification body", "value": "Department of Islamic Development Malaysia" }, { "label": "Halal certificate number", "value": "MY-JKM-0000-0000" }, { "label": "Certificate valid until", "value": "28 Feb 2027" } ] } ],
   "cod_available": true,
   "ships_from": "Selangor",
   "specs": { "brand": "Dapur Mak Ngah", "condition": "New", "weight_grams": 250, "category": "Sauces & Pastes" },
@@ -428,7 +428,7 @@ Conventions used below:
 }
 ```
 
-(`halal` also gains the extra detail keys named above.) `variants[].option_value_ids` map to `options[].values[].id` so the app can build a variant picker. `cod_available` is true when purchasing is on, the product allows cash on delivery and the platform's COD switch is on.
+(`halal` also gains the extra detail keys named above.) `halal_cert_number` and the `halal` group in `metafields` come only from the bound certificate record and only when `halal.verdict` is `verified`; otherwise `halal_cert_number` is `null` and there is no `halal` group. Seller-typed text is never returned as certification. `variants[].option_value_ids` map to `options[].values[].id` so the app can build a variant picker. `cod_available` is true when purchasing is on, the product allows cash on delivery and the platform's COD switch is on.
 
 **Sub-order** (`SubOrderResource`; list form, and detail form which adds `tracking`, `history`, `address`)
 

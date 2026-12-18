@@ -69,10 +69,15 @@ test('product detail carries the certificate panel, scope, traceability and the 
         ->assertJsonPath('data.halal.register_url', route('certificate.register', ['no' => $cert->number]))
         ->assertJsonPath('data.halal_batch_code', 'B-2211')
         ->assertJsonPath('data.halal_packed_on', '2026-10-01')
-        ->assertJsonPath('data.halal_cert_number', 'MY-JKM-PRINTED-1')
+        // The record's number, never the product row or a typed metafield (HBA-U09-01).
+        ->assertJsonPath('data.halal_cert_number', $cert->number)
         ->assertJsonPath('data.metafields.0.key', 'halal')
         ->assertJsonPath('data.metafields.0.label', 'Halal certification')
-        ->assertJsonPath('data.metafields.0.rows.0', ['label' => 'Halal certification body', 'value' => 'JAKIM'])
+        ->assertJsonPath('data.metafields.0.rows', [
+            ['label' => 'Halal certification body', 'value' => 'Department of Islamic Development Malaysia'],
+            ['label' => 'Halal certificate number', 'value' => $cert->number],
+            ['label' => 'Certificate valid until', 'value' => $cert->valid_to->format('j M Y')],
+        ])
         ->assertJsonPath('data.metafields.1.key', 'details')
         ->assertJsonPath('data.metafields.1.rows.0.value', 'Malaysia');
 
@@ -85,12 +90,15 @@ test('product detail carries the certificate panel, scope, traceability and the 
 test('a lapsed certificate reads lapsed, an unapproved one pending, none at all is null', function () {
     $lapsed = hcApiProduct(hcApiCert(['valid_from' => now()->subYears(3), 'valid_to' => now()->subDay()]));
     $pending = hcApiProduct(hcApiCert([], CertificateStatus::Pending));
-    $none = hcApiProduct(null);
+    // HBA-U09-01: typed halal text with no record is not certification.
+    $none = hcApiProduct(null, ['halal_cert_number' => 'MY-JKM-TYPED-1']);
+    $none->metafields()->create(['key' => 'halal_cert_body', 'value' => 'JAKIM-FAKE']);
 
     $this->getJson("/api/v1/products/{$lapsed->slug}")->assertJsonPath('data.halal.verdict', 'lapsed');
     $this->getJson("/api/v1/products/{$pending->slug}")->assertJsonPath('data.halal.verdict', 'pending');
     $this->getJson("/api/v1/products/{$none->slug}")
         ->assertJsonPath('data.halal', null)
+        ->assertJsonPath('data.halal_cert_number', null)
         ->assertJsonPath('data.metafields', []);
 });
 

@@ -387,8 +387,9 @@
                     <livewire:storefront.subscribe.panel :product="$product" :wire:key="'sub-'.$product->id" />
                 @endif
 
-                {{-- Halal & product details (M2.7) --}}
-                <x-product-metafields :product="$product" />
+                {{-- Halal & product details (M2.7). The halal rows come from the
+                     badge's $cert above (null unless verified), never seller text. --}}
+                <x-product-metafields :product="$product" :cert="$cert" />
 
                 {{-- Seller card --}}
                 @if ($store !== null)
