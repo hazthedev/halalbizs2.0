@@ -13,6 +13,7 @@ use App\Models\Product;
 use App\Models\Store;
 use App\Models\SubOrder;
 use App\Models\User;
+use App\Services\AfterShipTrackingService;
 use App\Services\CoinService;
 use App\Services\Ipay88Service;
 use App\Services\LedgerService;
@@ -241,4 +242,32 @@ test('the refund cap is recomputed from the locked row, not from the instance ha
 
     expect($subOrder->fresh()->refunded_sen)->toBe(5000)
         ->and($subOrder->fresh()->refunded_sen)->toBeLessThanOrEqual((int) $subOrder->total_sen);
+});
+
+// ── HBT-11 fix-check · AfterShip wrote the sub-order before the order lock ──
+test('an AfterShip delivered webhook locks the parent order before it writes the sub-order', function () {
+    config(['tracking.provider' => 'aftership', 'tracking.aftership.api_key' => 'k']);
+    $order = Order::factory()->create(['payment_method' => PaymentMethod::Cod, 'payment_status' => PaymentStatus::Pending]);
+    $store = Store::factory()->approved()->create();
+    $subOrder = SubOrder::factory()->status(SubOrderStatus::Shipped)->create([
+        'order_id' => $order->id, 'store_id' => $store->id, 'tracking_no' => 'LOCK123',
+        'items_subtotal_sen' => 5000, 'shipping_fee_sen' => 0, 'shop_discount_sen' => 0,
+        'total_sen' => 5000, 'commission_rate' => '5.00',
+    ]);
+
+    [$sql] = capturingQueries(fn () => app(AfterShipTrackingService::class)->ingest([
+        'event' => 'tracking_update',
+        'msg' => ['id' => 'as-1', 'tracking_number' => 'LOCK123', 'order_id' => $subOrder->sub_order_no, 'tag' => 'Delivered',
+            'checkpoints' => [['hash' => 'h1', 'tag' => 'Delivered', 'checkpoint_time' => '2026-12-18T10:00:00+08:00']]],
+    ]));
+
+    // Writing the sub-order row first holds it while markDelivered waits for the
+    // order; a cancel or delivery of a sibling holds the order and now locks every
+    // sibling (COD settle), so the two would deadlock (InnoDB 1213).
+    $orderLock = collect($sql)->search(fn ($q) => preg_match('/from `orders`.*for update/i', $q));
+    $subWrite = collect($sql)->search(fn ($q) => preg_match('/^update `sub_orders`/i', $q));
+
+    expect($subOrder->fresh()->status)->toBe(SubOrderStatus::Delivered)
+        ->and($orderLock)->not->toBeFalse()
+        ->and($orderLock)->toBeLessThan($subWrite);
 });
