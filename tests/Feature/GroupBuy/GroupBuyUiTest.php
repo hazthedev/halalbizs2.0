@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\GroupBuyStatus;
+use App\Enums\GroupBuyTeamStatus;
 use App\Livewire\Seller\GroupBuys\Form;
 use App\Livewire\Storefront\GroupBuy\Panel;
 use App\Livewire\Storefront\GroupBuy\Team;
@@ -108,4 +109,42 @@ test('the group price must be below the current price', function () {
         ->set('endsAt', now()->addWeek()->format('Y-m-d\TH:i'))
         ->call('save')
         ->assertHasErrors('groupPrice');
+});
+
+test('HBA-U08-02: an unverified account joining from the team page is told to verify and does not count', function () {
+    $deal = gbUiDeal(6000, 2);
+    $team = app(GroupBuyService::class)->startTeam(User::factory()->create(), $deal);
+
+    Livewire::actingAs(User::factory()->unverified()->create())
+        ->test(Team::class, ['team' => $team])
+        ->call('join')
+        ->assertDispatched('toast', message: __('Verify your email address to start or join a group buy.'), type: 'error',
+            actionLabel: __('Verify your email'), actionEvent: 'verify-email');
+
+    expect($team->fresh()->members()->count())->toBe(1)
+        ->and($team->fresh()->status)->toBe(GroupBuyTeamStatus::Forming);
+});
+
+test('HBA-U08-02 gate: the panel points an unverified account to the verify page; a seated verified one gets no link', function () {
+    $deal = gbUiDeal(6000, 3);
+
+    Livewire::actingAs(User::factory()->unverified()->create())
+        ->test(Panel::class, ['product' => $deal->product])
+        ->call('start', $deal->id)
+        ->assertNoRedirect()
+        ->assertDispatched('toast', message: __('Verify your email address to start or join a group buy.'),
+            actionLabel: __('Verify your email'), actionEvent: 'verify-email');
+
+    $seated = User::factory()->create();
+    app(GroupBuyService::class)->startTeam($seated, $deal);
+
+    Livewire::actingAs($seated)
+        ->test(Panel::class, ['product' => $deal->product])
+        ->call('start', $deal->id)
+        ->assertNoRedirect()
+        ->assertDispatched('toast', message: __('You are already in a group for this deal, or have bought at its group price.'), actionLabel: null);
+
+    // The layout turns the verify-email action into a link to the verify page.
+    expect(file_get_contents(resource_path('views/layouts/storefront.blade.php')))
+        ->toContain("toast.actionEvent === 'verify-email'\" href=\"{{ route('verification.notice') }}\"");
 });
