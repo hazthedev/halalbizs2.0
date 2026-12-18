@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Admin\System;
 
+use App\Livewire\Concerns\WithTable;
 use App\Models\Banner;
 use App\Models\HelpArticle;
 use App\Models\HomeSection;
@@ -11,11 +12,10 @@ use App\Models\Product;
 use App\Models\ScheduledLayout;
 use App\Models\Store;
 use App\Models\SubOrder;
+use App\Models\User;
 use App\Support\DisplayTime;
 use Livewire\Attributes\Layout;
 use Livewire\Component;
-use App\Livewire\Concerns\WithTable;
-use App\Models\User;
 use Spatie\Activitylog\Models\Activity;
 
 /**
@@ -42,6 +42,7 @@ class AuditLog extends Component
         'HelpArticle' => HelpArticle::class,
         'Theme' => 'theme',
         'Site info' => 'site-info',
+        'Settings' => 'settings',
     ];
 
     public string $subjectType = '';
@@ -77,7 +78,7 @@ class AuditLog extends Component
             ->with('causer')
             ->when(
                 $this->subjectType !== '' && isset(self::SUBJECT_TYPES[$this->subjectType]),
-                fn ($query) => in_array($this->subjectType, ['Theme', 'Site info'], true)
+                fn ($query) => in_array($this->subjectType, ['Theme', 'Site info', 'Settings'], true)
                     ? $query->where('log_name', self::SUBJECT_TYPES[$this->subjectType])
                     : $query->where('subject_type', self::SUBJECT_TYPES[$this->subjectType]),
             )
