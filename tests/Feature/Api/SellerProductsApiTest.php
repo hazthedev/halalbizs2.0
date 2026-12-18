@@ -332,3 +332,58 @@ test('product images are stored under the detected image extension, never the cl
 
     expect($product->fresh()->getFirstMedia('images')->file_name)->toBe('x.png');
 });
+
+function sellerApiApproval(bool $on): void
+{
+    $settings = app(ModerationSettings::class);
+    $settings->require_product_approval = $on;
+    $settings->save();
+}
+
+test('approval on: PATCH of a live product sends it back to pending review (like the web form)', function () {
+    Storage::fake('public');
+    sellerApiApproval(true);
+    $seller = sellerApiUser();
+    $product = sellerApiProductWithImage(Product::factory()->create(['store_id' => $seller->store->id, 'status' => ProductStatus::Live]));
+
+    sellerApiAs($seller)->patchJson("/api/v1/seller/products/{$product->id}", ['name' => ['en' => 'Swapped title']])
+        ->assertOk()
+        ->assertJsonPath('data.status', 'pending_review');
+
+    expect($product->fresh()->status)->toBe(ProductStatus::PendingReview);
+});
+
+test('approval on: adding images to a live product sends it back to pending review', function () {
+    Storage::fake('public');
+    sellerApiApproval(true);
+    $seller = sellerApiUser();
+    $product = sellerApiProductWithImage(Product::factory()->create(['store_id' => $seller->store->id, 'status' => ProductStatus::Live]));
+
+    sellerApiAs($seller)->post("/api/v1/seller/products/{$product->id}/images", ['images' => [UploadedFile::fake()->image('b.jpg', 300, 300)]], ['Accept' => 'application/json'])
+        ->assertOk()
+        ->assertJsonPath('data.status', 'pending_review');
+});
+
+test('approval off: PATCH and image add leave a live product live', function () {
+    Storage::fake('public');
+    sellerApiApproval(false);
+    $seller = sellerApiUser();
+    $product = sellerApiProductWithImage(Product::factory()->create(['store_id' => $seller->store->id, 'status' => ProductStatus::Live]));
+
+    sellerApiAs($seller)->patchJson("/api/v1/seller/products/{$product->id}", ['name' => ['en' => 'New']])
+        ->assertOk()->assertJsonPath('data.status', 'live');
+    sellerApiAs($seller)->post("/api/v1/seller/products/{$product->id}/images", ['images' => [UploadedFile::fake()->image('b.jpg', 300, 300)]], ['Accept' => 'application/json'])
+        ->assertOk()->assertJsonPath('data.status', 'live');
+});
+
+test('approval on: a draft stays draft and a delisted product stays delisted when edited', function () {
+    sellerApiApproval(true);
+    $seller = sellerApiUser();
+
+    foreach ([ProductStatus::Draft, ProductStatus::Delisted] as $status) {
+        $product = Product::factory()->create(['store_id' => $seller->store->id, 'status' => $status]);
+
+        sellerApiAs($seller)->patchJson("/api/v1/seller/products/{$product->id}", ['name' => ['en' => 'Edited']])
+            ->assertOk()->assertJsonPath('data.status', $status->value);
+    }
+});

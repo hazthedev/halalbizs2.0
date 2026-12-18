@@ -1621,7 +1621,7 @@ Auth: seller · Path `product` = id. Any subset of the create fields (`name` nee
 |---|---|---|
 | `variants` | array | each element: `id` (required integer, an existing variant), and any of `price_sen` (min 1), `sale_price_sen` (min 1 or null), `stock` (min 0), `sku` (max 64) |
 
-Success **200** with the detail form. Errors: 409 `invalid_transition` (the service's message) or `halal_blocked`; 404; 422.
+Success **200** with the detail form. When admin product approval is on, saving a live product sends it back to review: `data.status` is `pending_review` and it leaves the storefront (same as the web form). Errors: 409 `invalid_transition` (the service's message) or `halal_blocked`; 404; 422.
 
 #### POST /seller/products/{product}/images
 
@@ -1631,7 +1631,7 @@ Auth: seller · **multipart/form-data** · Path `product` = id.
 |---|---|---|---|
 | `images[]` | image files | yes | each an image up to 4 MB; total images on the product at most 9 (including existing) |
 
-Success **200** with the detail form. Errors: 422 (`fields.images` "A product can have up to 9 images — remove 2."); 404.
+Success **200** with the detail form. When admin product approval is on, saving a live product sends it back to review: `data.status` is `pending_review` and it leaves the storefront (same as the web form). Errors: 422 (`fields.images` "A product can have up to 9 images — remove 2."); 404.
 
 #### DELETE /seller/products/{product}/images/{media}
 

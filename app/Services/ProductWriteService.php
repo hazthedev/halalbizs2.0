@@ -124,6 +124,8 @@ class ProductWriteService
                 $this->applyVariant($product->variants()->lockForUpdate()->findOrFail($row['id']), $row, $prefix);
             }
 
+            $this->backToReview($product);
+
             return $product->fresh();
         });
     }
@@ -241,7 +243,20 @@ class ProductWriteService
                     ->usingFileName(UploadName::safe($file))
                     ->toMediaCollection('images');
             }
+
+            $this->backToReview($locked);
         });
+    }
+
+    /**
+     * The web form's rule: saving a live product while approval is required
+     * submits it for review again (Form::publish), whatever changed.
+     */
+    private function backToReview(Product $product): void
+    {
+        if ($product->status === ProductStatus::Live && $this->moderation->require_product_approval) {
+            $product->update(['status' => ProductStatus::PendingReview]);
+        }
     }
 
     private function goLive(Product $product): void
