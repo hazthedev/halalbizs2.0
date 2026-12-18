@@ -55,7 +55,8 @@
         </x-ui.card>
     </div>
 
-    <div class="grid gap-4 lg:grid-cols-2">
+    {{-- One column when the commission card is hidden, so no empty half (HBT-07). --}}
+    <div class="grid gap-4 @can('finance.manage') lg:grid-cols-2 @endcan">
 
         {{-- Moderation actions --}}
         <x-ui.card class="p-4">
@@ -96,7 +97,8 @@
             @endif
         </x-ui.card>
 
-        {{-- Commission override --}}
+        {{-- Commission override (finance only, HB-DEC-1204a) --}}
+        @can('finance.manage')
         <x-ui.card class="p-4">
             <h2 class="text-sm font-medium">{{ __('Commission override') }}</h2>
             <p class="mt-1 text-[13px] text-ink-soft">{{ __('Leave empty to inherit the category/global rate. Applies to new orders only — placed orders keep their snapshot.') }}</p>
@@ -122,9 +124,11 @@
                 <p class="mt-1.5 text-[13px] text-danger">{{ $message }}</p>
             @enderror
         </x-ui.card>
+        @endcan
     </div>
 
-    {{-- COD commission settlement --}}
+    {{-- COD commission settlement (finance only, HB-DEC-1204a) --}}
+    @can('finance.manage')
     <x-ui.card class="p-4">
         <h2 class="text-sm font-medium">{{ __('Record settlement') }}</h2>
         <p class="mt-1 text-[13px] text-ink-soft">{{ __('Seller paid us') }} · {{ __('Amount owed: :amount', ['amount' => \App\Support\Money::format($owedSen)]) }}</p>
@@ -143,14 +147,16 @@
             </div>
             <div>
                 <label for="settle-note" class="mb-1.5 block text-[13px] font-medium text-ink">{{ __('Note (optional)') }}</label>
-                <input id="settle-note" type="text" wire:model="settleNote"
-                       class="block min-h-11 w-full rounded-[var(--radius-control)] border border-line-strong bg-surface px-3.5 text-sm text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald">
+                <input id="settle-note" type="text" wire:model="settleNote" maxlength="120"
+                       class="block min-h-11 w-full rounded-[var(--radius-control)] border bg-surface px-3.5 text-sm text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald {{ $errors->has('settleNote') ? 'border-danger' : 'border-line-strong' }}">
+                @error('settleNote') <p class="mt-1.5 text-[13px] text-danger">{{ $message }}</p> @enderror
             </div>
             <div class="pt-7">
                 <x-ui.button type="submit" variant="secondary" wire:loading.attr="disabled" wire:target="recordSettlement">{{ __('Record settlement') }}</x-ui.button>
             </div>
         </form>
     </x-ui.card>
+    @endcan
 
     {{-- Documents re-verification --}}
     <x-ui.card class="p-4">

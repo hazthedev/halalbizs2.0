@@ -93,6 +93,12 @@ class ProductWriteService
     public function update(Product $product, array $data): Product
     {
         return DB::transaction(function () use ($product, $data) {
+            // Lock the row and work on it as it is NOW (like Form::save): a ban
+            // or delist that landed after the caller read the product must not
+            // be overwritten by backToReview() below, and two PATCHes queue.
+            $locked = Product::whereKey($product->getKey())->lockForUpdate()->firstOrFail();
+            $product->setRawAttributes($locked->getAttributes(), true);
+
             $this->fill($product, $data);
             $product->save();
 
@@ -123,6 +129,8 @@ class ProductWriteService
                 // row as it is NOW, not the copy the request was built from.
                 $this->applyVariant($product->variants()->lockForUpdate()->findOrFail($row['id']), $row, $prefix);
             }
+
+            $this->backToReview($product);
 
             return $product->fresh();
         });
@@ -241,7 +249,20 @@ class ProductWriteService
                     ->usingFileName(UploadName::safe($file))
                     ->toMediaCollection('images');
             }
+
+            $this->backToReview($locked);
         });
+    }
+
+    /**
+     * The web form's rule: saving a live product while approval is required
+     * submits it for review again (Form::publish), whatever changed.
+     */
+    private function backToReview(Product $product): void
+    {
+        if ($product->status === ProductStatus::Live && $this->moderation->require_product_approval) {
+            $product->update(['status' => ProductStatus::PendingReview]);
+        }
     }
 
     private function goLive(Product $product): void

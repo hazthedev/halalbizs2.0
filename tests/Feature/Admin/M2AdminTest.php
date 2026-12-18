@@ -23,6 +23,7 @@ use App\Services\LiveSessionService;
 use App\Services\SubscriptionService;
 use Database\Seeders\RoleSeeder;
 use Livewire\Livewire;
+use Spatie\Activitylog\Models\Activity;
 
 beforeEach(function () {
     $this->seed(RoleSeeder::class);
@@ -56,6 +57,14 @@ test('an admin can grant and claw back coins', function () {
         ->set('adjustReason', 'Reversal')
         ->call('adjust');
     expect(app(CoinService::class)->balance($buyer))->toBe(120);
+
+    // HBT-07: each admin coin adjustment records which admin made it.
+    $logs = Activity::query()->where('log_name', 'coins')->orderBy('id')->get();
+    expect($logs)->toHaveCount(2)
+        ->and($logs->pluck('causer_id')->unique()->all())->toBe([$admin->id])
+        ->and($logs->pluck('subject_id')->unique()->all())->toBe([$buyer->id])
+        ->and($logs->map(fn ($log) => $log->properties['applied'])->all())->toBe([50, -30])
+        ->and($logs[1]->properties['reason'])->toBe('Reversal');
 });
 
 test('an admin can mark an affiliate withdrawal paid', function () {
@@ -79,6 +88,11 @@ test('an admin can mark an affiliate withdrawal paid', function () {
         ->assertHasNoErrors();
 
     expect($payout->fresh()->status)->toBe(AffiliatePayoutStatus::Paid);
+
+    // HB-DEC-1204a: the audit log keeps which admin marked it paid.
+    $log = Activity::query()->where('subject_type', $payout->getMorphClass())->where('subject_id', $payout->id)->where('event', 'updated')->sole();
+    expect($log->causer_id)->toBe($admin->id)
+        ->and($log->attribute_changes['attributes']['reference'] ?? $log->properties['attributes']['reference'] ?? null)->toBe('TXN-99');
 });
 
 test('an admin can force-end a live session', function () {
