@@ -4,6 +4,7 @@ use App\Enums\ProductStatus;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\StockMovement;
+use App\Services\ProductWriteService;
 use App\Settings\ModerationSettings;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Http\UploadedFile;
@@ -331,4 +332,83 @@ test('product images are stored under the detected image extension, never the cl
     sellerApiAs($seller)->postJson("/api/v1/seller/products/{$product->id}/images", ['images' => [$polyglot]])->assertOk();
 
     expect($product->fresh()->getFirstMedia('images')->file_name)->toBe('x.png');
+});
+
+function sellerApiApproval(bool $on): void
+{
+    $settings = app(ModerationSettings::class);
+    $settings->require_product_approval = $on;
+    $settings->save();
+}
+
+test('approval on: PATCH of a live product sends it back to pending review (like the web form)', function () {
+    Storage::fake('public');
+    sellerApiApproval(true);
+    $seller = sellerApiUser();
+    $product = sellerApiProductWithImage(Product::factory()->create(['store_id' => $seller->store->id, 'status' => ProductStatus::Live]));
+
+    sellerApiAs($seller)->patchJson("/api/v1/seller/products/{$product->id}", ['name' => ['en' => 'Swapped title']])
+        ->assertOk()
+        ->assertJsonPath('data.status', 'pending_review');
+
+    expect($product->fresh()->status)->toBe(ProductStatus::PendingReview);
+});
+
+test('approval on: adding images to a live product sends it back to pending review', function () {
+    Storage::fake('public');
+    sellerApiApproval(true);
+    $seller = sellerApiUser();
+    $product = sellerApiProductWithImage(Product::factory()->create(['store_id' => $seller->store->id, 'status' => ProductStatus::Live]));
+
+    sellerApiAs($seller)->post("/api/v1/seller/products/{$product->id}/images", ['images' => [UploadedFile::fake()->image('b.jpg', 300, 300)]], ['Accept' => 'application/json'])
+        ->assertOk()
+        ->assertJsonPath('data.status', 'pending_review');
+});
+
+test('approval off: PATCH and image add leave a live product live', function () {
+    Storage::fake('public');
+    sellerApiApproval(false);
+    $seller = sellerApiUser();
+    $product = sellerApiProductWithImage(Product::factory()->create(['store_id' => $seller->store->id, 'status' => ProductStatus::Live]));
+
+    sellerApiAs($seller)->patchJson("/api/v1/seller/products/{$product->id}", ['name' => ['en' => 'New']])
+        ->assertOk()->assertJsonPath('data.status', 'live');
+    sellerApiAs($seller)->post("/api/v1/seller/products/{$product->id}/images", ['images' => [UploadedFile::fake()->image('b.jpg', 300, 300)]], ['Accept' => 'application/json'])
+        ->assertOk()->assertJsonPath('data.status', 'live');
+});
+
+test('approval on: a draft stays draft and a delisted product stays delisted when edited', function () {
+    sellerApiApproval(true);
+    $seller = sellerApiUser();
+
+    foreach ([ProductStatus::Draft, ProductStatus::Delisted] as $status) {
+        $product = Product::factory()->create(['store_id' => $seller->store->id, 'status' => $status]);
+
+        sellerApiAs($seller)->patchJson("/api/v1/seller/products/{$product->id}", ['name' => ['en' => 'Edited']])
+            ->assertOk()->assertJsonPath('data.status', $status->value);
+    }
+});
+
+test('approval on: a stock-only PATCH of a live product also goes back to review (the web form has no price/stock exemption)', function () {
+    sellerApiApproval(true);
+    $seller = sellerApiUser();
+    $product = Product::factory()->create(['store_id' => $seller->store->id, 'status' => ProductStatus::Live]);
+
+    sellerApiAs($seller)->patchJson("/api/v1/seller/products/{$product->id}", ['stock' => 40])
+        ->assertOk()
+        ->assertJsonPath('data.status', 'pending_review')
+        ->assertJsonPath('data.stock_total', 40);
+});
+
+test('approval on: an edit made on a stale copy does not overwrite a ban that landed after the read', function () {
+    sellerApiApproval(true);
+    $seller = sellerApiUser();
+    $product = Product::factory()->create(['store_id' => $seller->store->id, 'status' => ProductStatus::Live]);
+
+    $stale = Product::find($product->id); // what the controller read: live
+    Product::whereKey($product->id)->update(['status' => ProductStatus::Banned->value]); // admin bans in between
+
+    app(ProductWriteService::class)->update($stale, ['name' => ['en' => 'Edited']]);
+
+    expect($product->fresh()->status)->toBe(ProductStatus::Banned);
 });
