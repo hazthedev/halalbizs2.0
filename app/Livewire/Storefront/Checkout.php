@@ -62,7 +62,7 @@ class Checkout extends Component
     /** @var array<int|string, string> note to the seller, keyed by store_id */
     public array $sellerNotes = [];
 
-    /** The grand total last rendered (HBA-U01-01). Set in render() only; Locked so the browser cannot change it. */
+    /** The grand total last rendered (HBA-U01-01). Set by the server only (render(), and placeOrder() on a refusal); Locked so the browser cannot change it. */
     #[Locked]
     public ?int $seenTotalSen = null;
 
@@ -238,6 +238,7 @@ class Checkout extends Component
             // Stays on the page (not a fading toast) beside the refreshed total
             // the re-render paints; the next click confirms that total.
             $this->totalChangedError = $e->getMessage();
+            $this->seenTotalSen = $e->newTotalSen; // the total the alert names; render() drops the alert once it moves
 
             return;
         } catch (CheckoutException $e) {
@@ -285,6 +286,10 @@ class Checkout extends Component
             };
 
             $this->voucherError = $message;
+        }
+
+        if ($this->seenTotalSen !== $quote->grandTotalSen) {
+            $this->totalChangedError = null;
         }
 
         $this->seenTotalSen = $quote->grandTotalSen;
