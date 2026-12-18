@@ -65,7 +65,7 @@ Every list works the same way: the search box and filters sit at the top, **Rows
 4. Use **Effective-rate tester**: pick a **Store** and a **Category** to see the rate a new order would take.
 5. Category rates are set in **Catalog > Categories** (**Commission rate (%)**, empty means inherit). Store rates are set in **Sellers > Stores > (store) > Commission override** with **Save override**. Changing any commission rate needs the `finance.manage` permission: without it the rate field is hidden, and other category edits still work with `products.moderate`.
 6. A rate change affects only new orders. Placed orders keep their rate.
-7. Sellers see their rate on the **Become a seller** form and in **Shop settings** ("10% of each sale", or a range "by category"), and on each order page ("Platform commission rate"). A change to the global rate or a category rate is recorded in **System > Audit log** with the old and new rate.
+7. Sellers see their rate on the **Become a seller** form and in **Shop settings** ("10% of each sale", or a range "by category"), and on each order page ("Platform commission rate"). A change to the global rate, the commission basis or a category rate is recorded in **System > Audit log** with the old and new value and the admin who made it.
 
 ## 7. Orders, payments and refunds
 
@@ -97,7 +97,7 @@ Every list works the same way: the search box and filters sit at the top, **Rows
 3. On **Approved**, tick the payouts to pay and select **Export bank CSV**, then run the file at the bank. The box in the header ticks only the rows on screen: this page, after any search. Rows on other pages or hidden by the search are never ticked, and changing the search, sort, rows per page, page or tab clears the ticks. The line above the table shows how many payouts the export will include. Only payouts still approved are exported.
 4. When the transfer is done, select **Mark paid** and enter the **Bank reference**. This is final.
 5. An approved payout can still be rejected until it is marked paid: on **Approved**, select **Reject** with a **Rejection reason** (for example the bank returned the transfer or the bank details are wrong). This cancels the approved payout and returns the money to the seller's available balance, so only do it when the bank transfer was not sent. A paid payout cannot be rejected. If another admin marks it paid first, **Reject** changes nothing and shows an error.
-6. **Finance > Affiliates** lists creators and **Pending withdrawals** with **Mark paid** (bank transfer reference) and **Reject**. Creator commission is 2.5% of the referred items' value; the system caps it at 2.5% even if a higher rate is configured, so a referred sale always leaves the platform its own commission. The creator list has a search box, sortable column headers and a footer with the number of rows per page.
+6. **Finance > Affiliates** lists creators and **Pending withdrawals** with **Mark paid** (bank transfer reference) and **Reject**. Each mark paid or reject is written to **System > Audit log** with the admin who did it. Creator commission is 2.5% of the referred items' value; the system caps it at 2.5% even if a higher rate is configured, so a referred sale always leaves the platform its own commission. The creator list has a search box, sortable column headers and a footer with the number of rows per page.
 
 ## 10. Banners, home sections and pages
 

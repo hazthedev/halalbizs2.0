@@ -88,6 +88,11 @@ test('an admin can mark an affiliate withdrawal paid', function () {
         ->assertHasNoErrors();
 
     expect($payout->fresh()->status)->toBe(AffiliatePayoutStatus::Paid);
+
+    // HB-DEC-1204a: the audit log keeps which admin marked it paid.
+    $log = Activity::query()->where('subject_type', $payout->getMorphClass())->where('subject_id', $payout->id)->where('event', 'updated')->sole();
+    expect($log->causer_id)->toBe($admin->id)
+        ->and($log->attribute_changes['attributes']['reference'] ?? $log->properties['attributes']['reference'] ?? null)->toBe('TXN-99');
 });
 
 test('an admin can force-end a live session', function () {

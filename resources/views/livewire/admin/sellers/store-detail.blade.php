@@ -55,7 +55,8 @@
         </x-ui.card>
     </div>
 
-    <div class="grid gap-4 lg:grid-cols-2">
+    {{-- One column when the commission card is hidden, so no empty half (HBT-07). --}}
+    <div class="grid gap-4 @can('finance.manage') lg:grid-cols-2 @endcan">
 
         {{-- Moderation actions --}}
         <x-ui.card class="p-4">

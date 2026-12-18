@@ -65,7 +65,7 @@ Mọi danh sách hoạt động giống nhau: ô tìm kiếm và bộ lọc ở 
 4. Dùng **Effective-rate tester**: chọn một **Store** và một **Category** để xem mức một đơn mới sẽ tính.
 5. Mức theo danh mục đặt ở **Catalog > Categories** (**Commission rate (%)**, để trống là kế thừa). Mức theo cửa hàng đặt ở **Sellers > Stores > (cửa hàng) > Commission override** với **Save override**. Đổi bất kỳ mức hoa hồng nào cần quyền `finance.manage`: không có quyền này thì ô mức bị ẩn, còn các chỉnh sửa danh mục khác vẫn làm được với `products.moderate`.
 6. Đổi mức chỉ ảnh hưởng đơn mới. Đơn đã đặt giữ mức của nó.
-7. Người bán thấy mức của mình trên form **Become a seller** và trong **Shop settings** ("10% trên mỗi đơn bán", hoặc một khoảng "tùy theo danh mục"), và ở mỗi trang đơn hàng ("Platform commission rate"). Mỗi lần đổi mức toàn sàn hoặc mức danh mục được ghi vào **System > Audit log** với mức cũ và mức mới.
+7. Người bán thấy mức của mình trên form **Become a seller** và trong **Shop settings** ("10% trên mỗi đơn bán", hoặc một khoảng "tùy theo danh mục"), và ở mỗi trang đơn hàng ("Platform commission rate"). Mỗi lần đổi mức toàn sàn, cơ sở tính hoa hồng hoặc mức danh mục được ghi vào **System > Audit log** với giá trị cũ, giá trị mới và admin đã đổi.
 
 ## 7. Đơn hàng, thanh toán và hoàn tiền
 
@@ -97,7 +97,7 @@ Mọi danh sách hoạt động giống nhau: ô tìm kiếm và bộ lọc ở 
 3. Ở thẻ **Approved**, đánh dấu các lệnh cần trả rồi chọn **Export bank CSV**, sau đó chạy tệp tại ngân hàng. Ô ở tiêu đề bảng chỉ đánh dấu các hàng đang hiện trên màn hình: trang này, sau khi tìm kiếm. Hàng ở trang khác hoặc bị ẩn bởi tìm kiếm không bao giờ được đánh dấu, và khi đổi tìm kiếm, sắp xếp, số dòng mỗi trang, trang hoặc thẻ thì các dấu chọn bị xoá. Dòng phía trên bảng cho biết tệp xuất sẽ gồm bao nhiêu lệnh. Chỉ các lệnh vẫn đang ở trạng thái đã duyệt mới được xuất.
 4. Khi chuyển khoản xong, chọn **Mark paid** và nhập **Bank reference**. Đây là trạng thái cuối.
 5. Khoản rút tiền đã duyệt vẫn có thể bị từ chối cho đến khi được đánh dấu đã trả: ở thẻ **Approved**, chọn **Reject** kèm **Rejection reason** (ví dụ ngân hàng trả lại khoản chuyển hoặc thông tin ngân hàng sai). Thao tác này huỷ khoản rút tiền đã duyệt và trả tiền về số dư khả dụng của người bán, nên chỉ làm khi chưa chuyển khoản. Khoản đã trả không thể bị từ chối. Nếu một quản trị viên khác đã đánh dấu đã trả trước, **Reject** không thay đổi gì và hiện thông báo lỗi.
-6. **Finance > Affiliates** liệt kê người sáng tạo và **Pending withdrawals** với **Mark paid** (mã tham chiếu chuyển khoản) và **Reject**. Hoa hồng người sáng tạo là 2.5% giá trị sản phẩm được giới thiệu; hệ thống giới hạn ở 2.5% kể cả khi cấu hình mức cao hơn, nên đơn được giới thiệu luôn để lại hoa hồng của nền tảng. Danh sách người sáng tạo có ô tìm kiếm, tiêu đề cột có thể sắp xếp và chân bảng cho số dòng mỗi trang.
+6. **Finance > Affiliates** liệt kê người sáng tạo và **Pending withdrawals** với **Mark paid** (mã tham chiếu chuyển khoản) và **Reject**. Mỗi lần đánh dấu đã trả hoặc từ chối được ghi vào **System > Audit log** cùng admin đã làm. Hoa hồng người sáng tạo là 2.5% giá trị sản phẩm được giới thiệu; hệ thống giới hạn ở 2.5% kể cả khi cấu hình mức cao hơn, nên đơn được giới thiệu luôn để lại hoa hồng của nền tảng. Danh sách người sáng tạo có ô tìm kiếm, tiêu đề cột có thể sắp xếp và chân bảng cho số dòng mỗi trang.
 
 ## 10. Banner, mục trang chủ và trang nội dung
 
