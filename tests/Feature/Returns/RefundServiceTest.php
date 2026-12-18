@@ -2,6 +2,7 @@
 
 use App\Enums\ActorType;
 use App\Enums\CoinTransactionType;
+use App\Enums\GatewayPaymentStatus;
 use App\Enums\LedgerEntryType;
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
@@ -453,4 +454,46 @@ test('CONTROL: the second slice really does reach a gateway that accepts it', fu
     app(RefundService::class)->refund($subOrder->fresh(), 5000, ActorType::Admin, null, 'IP88-RFND-13b', markRefunded: false);
 
     expect($subOrder->fresh()->order->payment->gateway_refund_ok)->toBeTrue();
+});
+
+test('HBT-23: the refund lands on the attempt that was paid, not on a newer unpaid retry', function () {
+    refundGatewayAnswering(Http::response('OK'));
+    $subOrder = refundCompletedSubOrder();
+
+    // Attempt 1 confirmed late (its backend callback, or an admin requery of a
+    // Failed row) after the buyer had already opened attempt 2.
+    $paid = $subOrder->order->payment;
+    $paid->forceFill(['status' => GatewayPaymentStatus::Success, 'paid_at' => now()])->save();
+    $retry = $paid->replicate()->forceFill(['ref_no' => $paid->ref_no.'-2', 'status' => GatewayPaymentStatus::Pending, 'paid_at' => null]);
+    $retry->save();
+
+    app(RefundService::class)->refund($subOrder, $subOrder->total_sen, ActorType::Admin, null, 'IP88-RFND-23', markRefunded: true);
+
+    expect($paid->fresh()->refunded_sen)->toBe(20500)
+        ->and($retry->fresh()->refunded_sen)->toBe(0)
+        ->and($retry->fresh()->gateway_refund_ok)->toBeNull();
+    Http::assertSent(fn ($request) => $request['RefNo'] === $paid->ref_no);
+    Http::assertNotSent(fn ($request) => $request['RefNo'] === $retry->ref_no);
+});
+
+test('HBT-23: with two paid attempts the refund lands on the one that settled the order, never above what it carried', function () {
+    refundGatewayAnswering(Http::response('OK'));
+    $subOrder = refundCompletedSubOrder();
+
+    // HB-PAY2 double charge: the NEWER attempt settled the order first; the
+    // older one paid later and was flagged as owed whole in the portal.
+    $late = $subOrder->order->payment;
+    $late->forceFill(['status' => GatewayPaymentStatus::Success, 'paid_at' => now(), 'gateway_refund_ok' => false])->save();
+    $settled = $late->replicate()->forceFill(['ref_no' => $late->ref_no.'-2', 'paid_at' => now()->subMinute(), 'gateway_refund_ok' => null]);
+    $settled->save();
+
+    app(RefundService::class)->refund($subOrder, $subOrder->total_sen, ActorType::Admin, null, 'IP88-RFND-23b', markRefunded: true);
+    app(RefundService::class)->refund($subOrder->fresh(), $subOrder->total_sen, ActorType::Admin, null, 'IP88-RFND-23b', markRefunded: true);
+
+    expect($settled->fresh()->refunded_sen)->toBe(20500)
+        ->and($settled->fresh()->refunded_sen)->toBeLessThanOrEqual($settled->amount_sen)
+        ->and($late->fresh()->refunded_sen)->toBe(0)
+        ->and($late->fresh()->gateway_refund_ok)->toBeFalse(); // still owed whole, by hand
+    Http::assertSent(fn ($request) => $request['RefNo'] === $settled->ref_no);
+    Http::assertNotSent(fn ($request) => $request['RefNo'] === $late->ref_no);
 });

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\GatewayPaymentStatus;
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -74,6 +75,19 @@ class Order extends Model
     public function payment(): HasOne
     {
         return $this->hasOne(Payment::class)->latestOfMany();
+    }
+
+    /**
+     * HBT-23: the attempt that carried the money, for refunds. `payment` is
+     * the newest attempt (pay-again flow) and can be an unpaid retry.
+     */
+    public function paidPayment(): HasOne
+    {
+        // Two Success rows = HB-PAY2 double charge: the first to settle paid the order; the later one is flagged and owed whole by hand.
+        return $this->hasOne(Payment::class)->ofMany(
+            ['paid_at' => 'min', 'id' => 'min'],
+            fn ($query) => $query->where('status', GatewayPaymentStatus::Success),
+        );
     }
 
     public function payments(): HasMany
