@@ -116,7 +116,8 @@ Route::prefix('v1')->name('api.')->group(function () {
         Route::get('/me/followed-stores', [StoreController::class, 'followed'])->name('me.followed-stores');
 
         Route::get('/wishlist', [WishlistController::class, 'index'])->name('wishlist.index');
-        Route::post('/wishlist/{product}', [WishlistController::class, 'toggle'])->name('wishlist.toggle');
+        // whereNumber: MariaDB casts '5abc' to 5, so a junk id would bind product 5.
+        Route::post('/wishlist/{product}', [WishlistController::class, 'toggle'])->whereNumber('product')->name('wishlist.toggle');
 
         Route::get('/coins', [CoinController::class, 'show'])->name('coins.show');
         Route::post('/coins/check-in', [CoinController::class, 'checkIn'])->name('coins.check-in');
