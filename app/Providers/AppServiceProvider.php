@@ -136,23 +136,23 @@ class AppServiceProvider extends ServiceProvider
         // self-throttles in the Login component (5 attempts).
         RateLimiter::for('api', fn (Request $request) => Limit::perMinute(60)->by(ClientIp::bucket($request->ip())));
 
-        // Mobile login (mobile plan §4): the same four numbers Login::login()
-        // keeps by hand — per-email burst 5/min and 20/hour (the account under
-        // attack, no address in the key), then the looser (email, IP) 5/min and
-        // per-IP 20/hour that catch one password sprayed across many emails.
-        // Named limiters keep their own counters, so these mirror the web's
-        // numbers, not its buckets: web and app failures do not add up.
-        // Turnstile has no browser to run in, so these limiters are the bot
-        // defence here; they count every attempt, successes included.
+        // Mobile login (mobile plan §4, HBT-26): failed attempts only, keyed on
+        // (email, IP) 5/min and 20/hour, plus per-IP 20/hour that catches one
+        // password sprayed across many emails. No email-only bucket: one keyed
+        // on the email alone let anyone who knew an address lock its owner out
+        // of the app. Successes (2xx) are not counted, so a real user's logins
+        // never use up the cap. Named limiters keep their own counters: web and
+        // app failures do not add up. Turnstile has no browser to run in, so
+        // these limiters are the bot defence here.
         RateLimiter::for('api-login', function (Request $request) {
             $email = Str::lower((string) $request->input('email'));
             $ip = ClientIp::bucket($request->ip());
+            $failed = fn ($response) => ! $response->isSuccessful();
 
             return [
-                Limit::perMinute(5)->by('login-email-burst:'.$email),
-                Limit::perHour(20)->by('login-email:'.$email),
-                Limit::perMinute(5)->by('login:'.$email.'|'.$ip),
-                Limit::perHour(20)->by('login-ip:'.$ip),
+                Limit::perMinute(5)->by('login:'.$email.'|'.$ip)->after($failed),
+                Limit::perHour(20)->by('login-email:'.$email.'|'.$ip)->after($failed),
+                Limit::perHour(20)->by('login-ip:'.$ip)->after($failed),
             ];
         });
 
