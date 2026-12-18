@@ -1,5 +1,7 @@
 <?php
 
+use App\Enums\LedgerEntryStatus;
+use App\Enums\LedgerEntryType;
 use App\Enums\PayoutStatus;
 use App\Livewire\Admin\Finance\Commission;
 use App\Livewire\Admin\Finance\Payouts;
@@ -7,9 +9,11 @@ use App\Models\Category;
 use App\Models\Payout;
 use App\Models\Store;
 use App\Models\User;
+use App\Services\LedgerService;
 use App\Settings\CommissionSettings;
 use Database\Seeders\RoleSeeder;
 use Livewire\Livewire;
+use Spatie\Activitylog\Models\Activity;
 
 function financeAdmin(): User
 {
@@ -287,15 +291,15 @@ test('HB-G224: approve refuses a payout another admin rejected after it was read
     $payout = financePayout();
     $payout->ledgerEntries()->create([
         'store_id' => $payout->store_id,
-        'type' => \App\Enums\LedgerEntryType::Payout,
+        'type' => LedgerEntryType::Payout,
         'amount_sen' => -1250,
-        'status' => \App\Enums\LedgerEntryStatus::Available,
+        'status' => LedgerEntryStatus::Available,
         'description' => 'Payout earmark',
     ]);
 
     $component = Livewire::actingAs($admin)->test(Payouts::class);
 
-    payoutRaceOnFirstRead($payout, fn () => app(\App\Services\LedgerService::class)->rejectPayout(Payout::find($payout->id), 'Other admin'));
+    payoutRaceOnFirstRead($payout, fn () => app(LedgerService::class)->rejectPayout(Payout::find($payout->id), 'Other admin'));
 
     $component->call('approve', $payout->id)
         ->assertDispatched('toast', type: 'error');
@@ -315,7 +319,7 @@ test('HB-G224: mark paid refuses a payout another admin rejected after it was re
         ->call('openMarkPaid', $payout->id)
         ->set('paidReference', 'MBB-RACE-001');
 
-    payoutRaceOnFirstRead($payout, fn () => app(\App\Services\LedgerService::class)->rejectPayout(Payout::find($payout->id), 'Other admin'));
+    payoutRaceOnFirstRead($payout, fn () => app(LedgerService::class)->rejectPayout(Payout::find($payout->id), 'Other admin'));
 
     $component->call('markPaid')->assertDispatched('toast', type: 'error');
 
@@ -367,4 +371,138 @@ test('HB-G224: reject refuses a payout another admin paid after it was read — 
         ->and($payout->processed_by)->toBe($other->id)
         ->and($payout->reference)->toBe('MBB-PAID-001')
         ->and($payout->ledgerEntries()->count())->toBe(0);
+});
+
+/** -1250 sen earmark, as requestPayout books it. */
+function payoutEarmark(Payout $payout): void
+{
+    $payout->ledgerEntries()->create([
+        'store_id' => $payout->store_id,
+        'type' => LedgerEntryType::Payout,
+        'amount_sen' => -$payout->amount_sen,
+        'status' => LedgerEntryStatus::Available,
+        'description' => 'Payout earmark',
+    ]);
+}
+
+test('HBT-12: finance rejects an approved payout — one reversal, balance back, the log says who and from approved', function () {
+    $admin = financeAdmin();
+    $store = Store::factory()->approved()->create();
+    $store->ledgerEntries()->create([
+        'type' => LedgerEntryType::Sale,
+        'amount_sen' => 20000,
+        'status' => LedgerEntryStatus::Available,
+        'description' => 'Sale',
+    ]);
+    $before = $store->availableBalanceSen();
+
+    $payout = app(LedgerService::class)->requestPayout($store, 15000);
+    expect($store->availableBalanceSen())->toBe($before - 15000);
+
+    $component = Livewire::actingAs($admin)->test(Payouts::class)
+        ->call('approve', $payout->id)
+        ->set('tab', PayoutStatus::Approved->value)
+        ->assertSeeHtml('wire:click="openReject('.$payout->id.')"')
+        ->call('openReject', $payout->id)
+        ->assertSee('This cancels an approved payout')
+        ->set('rejectReason', 'Account closed at the bank')
+        ->call('reject')
+        ->assertHasNoErrors()
+        ->assertSet('rejectingId', null);
+
+    $payout->refresh();
+    $reversals = $payout->ledgerEntries()->where('type', LedgerEntryType::PayoutReversal)->get();
+
+    expect($payout->status)->toBe(PayoutStatus::Rejected)
+        ->and($payout->reference)->toBe('Account closed at the bank')
+        ->and($payout->processed_by)->toBe($admin->id)
+        ->and($reversals)->toHaveCount(1)
+        ->and($reversals->sole()->amount_sen)->toBe(15000)
+        ->and($payout->ledgerEntries()->count())->toBe(2) // earmark kept + one reversal (#265: never deleted)
+        ->and($store->availableBalanceSen())->toBe($before);
+
+    $log = Activity::query()->where('subject_type', $payout->getMorphClass())->where('subject_id', $payout->id)->latest('id')->first();
+    expect($log->causer_id)->toBe($admin->id)
+        ->and($log->attribute_changes['old']['status'])->toBe(PayoutStatus::Approved->value)
+        ->and($log->attribute_changes['attributes']['status'])->toBe(PayoutStatus::Rejected->value);
+
+    // A repeat call (double click, replayed request) books nothing more.
+    $component->set('rejectingId', $payout->id)
+        ->set('rejectReason', 'Account closed at the bank')
+        ->call('reject')
+        ->assertDispatched('toast', type: 'error');
+
+    expect($payout->ledgerEntries()->where('type', LedgerEntryType::PayoutReversal)->count())->toBe(1)
+        ->and($store->availableBalanceSen())->toBe($before);
+});
+
+test('HBT-12: a forged reject on a paid or rejected payout changes nothing', function (PayoutStatus $status) {
+    $admin = financeAdmin();
+    $payout = financePayout($status, ['reference' => 'KEEP-001']);
+    payoutEarmark($payout);
+
+    // These tabs show no Reject button: the id is set by hand, as a forged request would.
+    Livewire::actingAs($admin)->test(Payouts::class)
+        ->set('rejectingId', $payout->id)
+        ->set('rejectReason', 'Forged reject')
+        ->call('reject')
+        ->assertDispatched('toast', type: 'error');
+
+    $payout->refresh();
+    expect($payout->status)->toBe($status)
+        ->and($payout->reference)->toBe('KEEP-001')
+        ->and($payout->processed_by)->toBeNull()
+        ->and($payout->ledgerEntries()->count())->toBe(1);
+})->with([PayoutStatus::Paid, PayoutStatus::Rejected]);
+
+test('HBT-12: reject on an approved payout loses to a mark paid that lands first — no reversal', function () {
+    $admin = financeAdmin();
+    $other = financeAdmin();
+    $payout = financePayout(PayoutStatus::Approved);
+    payoutEarmark($payout);
+
+    $component = Livewire::actingAs($admin)->test(Payouts::class)
+        ->set('tab', PayoutStatus::Approved->value)
+        ->call('openReject', $payout->id)
+        ->set('rejectReason', 'Wrong bank snapshot');
+
+    payoutRaceOnFirstRead($payout, fn () => app(LedgerService::class)->advancePayout(Payout::find($payout->id), PayoutStatus::Approved, [
+        'status' => PayoutStatus::Paid,
+        'paid_at' => now(),
+        'reference' => 'MBB-PAID-002',
+        'processed_by' => $other->id,
+    ]));
+
+    $component->call('reject')->assertDispatched('toast', type: 'error');
+
+    $payout->refresh();
+    expect($payout->status)->toBe(PayoutStatus::Paid)
+        ->and($payout->reference)->toBe('MBB-PAID-002')
+        ->and($payout->processed_by)->toBe($other->id)
+        ->and($payout->ledgerEntries()->count())->toBe(1)
+        ->and((int) $payout->ledgerEntries()->sum('amount_sen'))->toBe(-1250);
+});
+
+test('HBT-12: only one row form is open at a time, and a rejected payout drops out of the bank CSV ticks', function () {
+    $admin = financeAdmin();
+    $payout = financePayout(PayoutStatus::Approved);
+    payoutEarmark($payout);
+
+    $component = Livewire::actingAs($admin)->test(Payouts::class)
+        ->set('tab', PayoutStatus::Approved->value)
+        ->set('selected', [(string) $payout->id])
+        ->call('openMarkPaid', $payout->id)
+        ->set('paidReference', 'MBB-TYPED')
+        ->call('openReject', $payout->id)
+        ->assertSet('payingId', null)
+        ->assertSet('paidReference', '')
+        ->call('openMarkPaid', $payout->id)
+        ->assertSet('rejectingId', null)
+        ->call('openReject', $payout->id)
+        ->set('rejectReason', 'Bank returned the transfer')
+        ->call('reject')
+        ->assertHasNoErrors()
+        ->assertSet('selected', []);
+
+    expect($payout->refresh()->status)->toBe(PayoutStatus::Rejected);
 });

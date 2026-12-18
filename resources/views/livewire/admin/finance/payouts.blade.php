@@ -116,10 +116,15 @@
                                 </td>
                             @elseif ($tab === PayoutStatus::Approved->value)
                                 <td class="px-3 py-2">
-                                    <div class="flex justify-end">
+                                    <div class="flex justify-end gap-2">
                                         <x-ui.button variant="plain" type="button" wire:click="openMarkPaid({{ $payout->id }})"
                                                 class="inline-flex min-h-11 items-center whitespace-nowrap rounded-[var(--radius-control)] border border-ink px-3 text-[13px] font-medium text-ink hover:bg-paper focus-visible:ring-2 focus-visible:ring-emerald">
                                             {{ __('Mark paid') }}
+                                        </x-ui.button>
+                                        {{-- HBT-12: an approved payout can still be stopped until it is marked paid --}}
+                                        <x-ui.button variant="plain" type="button" wire:click="openReject({{ $payout->id }})" wire:target="openReject({{ $payout->id }})"
+                                                class="inline-flex min-h-11 items-center whitespace-nowrap rounded-[var(--radius-control)] border border-danger px-3 text-[13px] font-medium text-danger hover:bg-danger-tint focus-visible:ring-2 focus-visible:ring-emerald">
+                                            {{ __('Reject') }}
                                         </x-ui.button>
                                     </div>
                                 </td>
@@ -135,7 +140,7 @@
                         {{-- Inline reject form --}}
                         @if ($rejectingId === $payout->id)
                             <tr class="border-b border-line last:border-b-0 bg-paper" wire:key="payout-reject-{{ $payout->id }}">
-                                <td colspan="6" class="px-3 py-3">
+                                <td colspan="{{ $tab === PayoutStatus::Approved->value ? 7 : 6 }}" class="px-3 py-3">
                                     <div class="flex flex-wrap items-end gap-2">
                                         <div class="min-w-64 flex-1">
                                             <label for="reject-reason-{{ $payout->id }}" class="mb-1.5 block text-[13px] font-medium text-ink">{{ __('Rejection reason') }}</label>
@@ -147,7 +152,9 @@
                                             @enderror
                                         </div>
                                         <x-ui.button variant="plain" type="button" wire:click="reject" wire:loading.attr="disabled"
-                                                wire:confirm="{{ __('Reject :no? Funds return to the seller\'s available balance.', ['no' => $payout->payout_no]) }}"
+                                                wire:confirm="{{ $payout->status === PayoutStatus::Approved
+                                                    ? __('Reject :no? This cancels an approved payout and returns the money to the seller\'s available balance. Only do this if the bank transfer was not sent.', ['no' => $payout->payout_no])
+                                                    : __('Reject :no? Funds return to the seller\'s available balance.', ['no' => $payout->payout_no]) }}"
                                                 class="inline-flex min-h-11 items-center rounded-[var(--radius-control)] border border-danger px-4 text-[13px] font-medium text-danger hover:bg-danger-tint disabled:cursor-not-allowed disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-emerald">
                                             {{ __('Reject payout') }}
                                         </x-ui.button>
