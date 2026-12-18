@@ -56,6 +56,7 @@ This guide shows how to open a shop on HalalBizs, list products, register halal 
 13. In the product list use **Edit**, **Duplicate**, **Boost**, **Delist** and **Relist**. Select products and use **Delist selected**, or **Delete drafts** (drafts only).
 14. **Bulk import**: select **Download template CSV**, fill it in, upload it and select **Import products**. Every product imports as a draft. Review each one, then publish.
 15. Boosts: in the product list select **Boost** on a live product (Boosts is not in the menu). On the **Boosts** page check the **Product**, choose **Days** and select **Boost now**. The fee is taken from your available earnings and is not refunded if you cancel.
+16. **Banned**: the marketplace team can ban a product, live or waiting for review, for example when it is not halal or breaks the listing rules. It leaves the storefront at once and you get the reason by email and in-app. You cannot edit, publish or duplicate a banned product. Orders already placed are not affected. If the team lifts the ban, the product returns to your drafts, not to sale: fix it, then publish it again. It goes through the halal certificate check (and review, if approval is on) like a new listing. Contact support if you think a ban is a mistake.
 
 ## 6. Halal certificates and the 2 December 2026 rule
 

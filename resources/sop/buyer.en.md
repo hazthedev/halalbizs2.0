@@ -76,7 +76,7 @@ This guide shows how to shop on HalalBizs: find halal products, check certificat
 
 ## 8. Group buy
 
-1. On a product with a group deal you will see **Group buy**. Select **Start a group** to open a team, or **Join** an open group.
+1. On a product with a group deal you will see **Group buy**. Select **Start a group** to open a team, or **Join** an open group. You need a verified email address to start or join. You can be in one group per deal: while your group is open or unlocked, or once you have bought at its group price, you cannot start or join another group for that deal.
 2. After starting, copy the team link with **Copy** and share it. The page shows how many have joined (for example "2 of 3 joined") and when the group **expires**.
 3. When the group is full the page says **Unlocked!** Select **Shop now at the group price**, add the item to your cart and check out.
 4. If the group does not fill in time, start a fresh one from the product page.

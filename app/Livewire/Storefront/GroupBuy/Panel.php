@@ -47,7 +47,9 @@ class Panel extends Component
             $team = $groupBuy->startTeam(auth()->user(), $deal);
             $this->redirectRoute('group-buy.team', ['team' => $team->code], navigate: true);
         } catch (CheckoutException $e) {
-            $this->dispatch('toast', message: $e->getMessage(), type: 'error');
+            // HBA-U08-02: an unverified account gets a link to the verify page.
+            $this->dispatch('toast', message: $e->getMessage(), type: 'error', actionEvent: 'verify-email',
+                actionLabel: auth()->user()->hasVerifiedEmail() ? null : __('Verify your email'));
         }
     }
 
