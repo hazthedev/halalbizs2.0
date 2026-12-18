@@ -421,7 +421,7 @@ Conventions used below:
   "halal_batch_code": "B2611",
   "halal_cert_number": "MY-JKM-0000-0000",
   "halal_packed_on": "2026-11-20",
-  "metafields": [ { "key": "halal", "label": "Halal certification", "rows": [ { "label": "Certifier", "value": "JAKIM" } ] } ],
+  "metafields": [ { "key": "halal", "label": "Halal certification", "rows": [ { "label": "Halal certification body", "value": "Department of Islamic Development Malaysia" }, { "label": "Halal certificate number", "value": "MY-JKM-0000-0000" }, { "label": "Certificate valid until", "value": "28 Feb 2027" } ] } ],
   "cod_available": true,
   "ships_from": "Selangor",
   "specs": { "brand": "Dapur Mak Ngah", "condition": "New", "weight_grams": 250, "category": "Sauces & Pastes" },
@@ -430,7 +430,7 @@ Conventions used below:
 }
 ```
 
-(`halal` also gains the extra detail keys named above.) `variants[].option_value_ids` map to `options[].values[].id` so the app can build a variant picker. `cod_available` is true when purchasing is on, the product allows cash on delivery and the platform's COD switch is on.
+(`halal` also gains the extra detail keys named above.) `halal_cert_number` and the `halal` group in `metafields` come only from the bound certificate record and only when `halal.verdict` is `verified`; otherwise `halal_cert_number` is `null` and there is no `halal` group. The `halal` group also follows the web product page's certificate block: a WHIP certificate whose last WHIP answer is not verified, or a product an admin allowed past WHIP's product list, gets no group. Seller-typed text is never returned as certification. `variants[].option_value_ids` map to `options[].values[].id` so the app can build a variant picker. `cod_available` is true when purchasing is on, the product allows cash on delivery and the platform's COD switch is on.
 
 **Sub-order** (`SubOrderResource`; list form, and detail form which adds `tracking`, `history`, `address`)
 
@@ -656,7 +656,7 @@ Errors: 404 (also when the id is not numeric, the route does not match).
 
 #### GET /live
 
-Auth: public. Sessions that are live right now (up to 50, newest first). Returns an empty list when the live feature is off.
+Auth: public. Sessions that are live right now (up to 50, newest first), of approved stores only: a suspended, pending or rejected store's session is never listed. Returns an empty list when the live feature is off.
 
 ```json
 { "ok": true, "data": [ { "slug": "raya-deals-live", "title": "Raya deals", "store_name": "Dapur Mak Ngah", "store_slug": "dapur-mak-ngah", "thumbnail": "https://img.youtube.com/vi/xxxxxxxxxxx/hqdefault.jpg", "platform": "youtube", "started_at": "2026-12-09T05:00:00+00:00" } ] }
@@ -683,7 +683,7 @@ Auth: public · Path `session` = session slug.
 }
 ```
 
-The room is readable in any status (not only while live); `is_live` says which. 404 when the live feature is off or the slug is unknown. `platform`, `embed_url`, `external_url` may be `null` if the video link is not recognised.
+The room is readable in any status (not only while live); `is_live` says which. 404 when the live feature is off, the slug is unknown, or the store is not approved (for example suspended). `platform`, `embed_url`, `external_url` may be `null` if the video link is not recognised.
 
 ---
 

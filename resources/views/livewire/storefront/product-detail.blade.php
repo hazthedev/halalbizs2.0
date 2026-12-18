@@ -117,7 +117,9 @@
                 {{-- The verdict comes from Product::halalVerdict(), which is the
                      same predicate the register uses. Never re-derive it here:
                      a badge that read `valid_to` alone called 134 of 166
-                     products verified that the register refused (2026-08-07). --}}
+                     products verified that the register refused (2026-08-07).
+                     ProductResource::halalBlockCertificate() mirrors the $cert rule
+                     below for the app's halal group: change both together. --}}
                 @php
                     $cert = $product->halalCertificate;
                     $verdict = $product->isLive() ? $product->halalVerdict() : 'unverified';
@@ -387,8 +389,9 @@
                     <livewire:storefront.subscribe.panel :product="$product" :wire:key="'sub-'.$product->id" />
                 @endif
 
-                {{-- Halal & product details (M2.7) --}}
-                <x-product-metafields :product="$product" />
+                {{-- Halal & product details (M2.7). The halal rows come from the
+                     badge's $cert above (null unless verified), never seller text. --}}
+                <x-product-metafields :product="$product" :cert="$cert" />
 
                 {{-- Seller card --}}
                 @if ($store !== null)
