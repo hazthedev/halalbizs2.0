@@ -113,10 +113,10 @@ class Payouts extends Component
 
         $payout = Payout::query()->findOrFail($this->rejectingId);
 
-        if ($payout->status !== PayoutStatus::Requested) {
-            return;
-        }
-
+        // HBT-12: Requested or Approved (not yet paid) can be rejected. The
+        // service re-reads the status under the store + payout lock and
+        // refuses Paid / Rejected, so a forged id or a racing mark-paid
+        // falls through to the error toast below.
         // The service flips the status, stores the reason in `reference`
         // (no dedicated rejection_reason column — it's unused on this path
         // and the Payout activity log records it), and books a positive
