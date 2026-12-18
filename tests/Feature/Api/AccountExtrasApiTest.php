@@ -72,6 +72,21 @@ test('wishlist toggles and lists', function () {
     $http->postJson("/api/v1/wishlist/{$product->id}")->assertNotFound();
 });
 
+test('wishlist refuses a non-live product like a missing one and hides it from the list', function () {
+    [, $http] = apiExtrasUser();
+    $draft = Product::factory()->create(['status' => ProductStatus::Draft]);
+    $live = Product::factory()->create();
+
+    $missing = $http->postJson('/api/v1/wishlist/999999');
+    $hidden = $http->postJson("/api/v1/wishlist/{$draft->id}");
+    $hidden->assertNotFound();
+    expect($hidden->json())->toBe($missing->json());
+
+    $http->postJson("/api/v1/wishlist/{$live->id}")->assertOk();
+    $live->update(['status' => ProductStatus::Banned]);
+    $http->getJson('/api/v1/wishlist')->assertOk()->assertJsonCount(0, 'data');
+});
+
 test('coins show the wallet and check-in once a day', function () {
     [$user, $http] = apiExtrasUser();
 

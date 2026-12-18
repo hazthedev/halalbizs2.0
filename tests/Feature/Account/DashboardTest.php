@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\PaymentStatus;
+use App\Enums\ProductStatus;
 use App\Enums\SubOrderStatus;
 use App\Livewire\Storefront\Account\Dashboard;
 use App\Models\Order;
@@ -106,6 +107,10 @@ test('stat totals are computed correctly', function () {
         ->assertViewHas('itemsBought', 6)  // 3 + 2 + 1
         ->assertViewHas('reviewsWritten', 1)
         ->assertViewHas('wishlistSaved', 2);
+
+    // A saved product that is not live is not counted (the list hides it too).
+    Wishlist::create(['user_id' => $buyer->id, 'product_id' => Product::factory()->create(['status' => ProductStatus::Banned])->id]);
+    Livewire::actingAs($buyer)->test(Dashboard::class)->assertViewHas('wishlistSaved', 2);
 });
 
 test("another buyer's data is never counted", function () {

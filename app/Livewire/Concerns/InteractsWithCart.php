@@ -67,6 +67,12 @@ trait InteractsWithCart
 
         $saved = app(WishlistService::class)->toggle(auth()->user(), $product);
 
+        if ($saved === null) {
+            $this->dispatch('toast', message: __('This product is not available right now.'), type: 'error');
+
+            return null;
+        }
+
         $this->dispatch('toast', message: $saved ? __('Saved to wishlist') : __('Removed from wishlist'));
         $this->dispatch('wishlist-updated', productId: $productId, saved: $saved);
 

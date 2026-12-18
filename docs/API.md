@@ -1318,7 +1318,7 @@ Errors: 422 `validation_failed` (for example "You can rate this order once it is
 
 #### GET /wishlist
 
-Auth: signed in. Saved products, newest saved first, as product cards. **Not paginated.** `{"ok": true, "data": [ …product cards… ]}`.
+Auth: signed in. Saved **live** products, newest saved first, as product cards (a saved product that stops being live is hidden, and comes back when it is live again). **Not paginated.** `{"ok": true, "data": [ …product cards… ]}`.
 
 #### POST /wishlist/{product}
 
