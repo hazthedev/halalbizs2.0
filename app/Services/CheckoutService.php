@@ -13,6 +13,7 @@ use App\Enums\VoucherScope;
 use App\Enums\VoucherType;
 use App\Exceptions\CheckoutException;
 use App\Exceptions\PurchasingDisabledException;
+use App\Exceptions\TotalChangedException;
 use App\Models\Address;
 use App\Models\Cart;
 use App\Models\FlashSaleItem;
@@ -75,6 +76,7 @@ class CheckoutService
      *                                                                                             the cart entirely — the cart is neither read nor cleared. A line's
      *                                                                                             optional price_sen forces the unit price (else normal pricing). When
      *                                                                                             null, behaviour is exactly the original cart checkout.
+     * @param  int|null  $expectedTotalSen  the grand total the buyer last saw (HBA-U01-01); null = no check
      *
      * @throws CheckoutException
      */
@@ -89,6 +91,7 @@ class CheckoutService
         int $coinsToRedeem = 0,
         ?array $explicitLines = null,
         ?string $idempotencyKey = null,
+        ?int $expectedTotalSen = null,
     ): Order {
         if (! $this->generalSettings->purchasing_enabled) {
             throw new PurchasingDisabledException(__('This marketplace is currently in listing-only mode. Purchasing is unavailable.'));
@@ -108,7 +111,7 @@ class CheckoutService
         // attempt takes its queued jobs with it and the retry re-inserts exactly
         // one. A CheckoutException is not a concurrency error, so a genuine
         // refusal (quota gone, stock gone) still surfaces on the first pass.
-        return DB::transaction(function () use ($buyer, $address, $method, $platformCode, $shopCode, $shippingCode, $sellerNotes, $coinsToRedeem, $explicitLines, $idempotencyKey) {
+        return DB::transaction(function () use ($buyer, $address, $method, $platformCode, $shopCode, $shippingCode, $sellerNotes, $coinsToRedeem, $explicitLines, $idempotencyKey, $expectedTotalSen) {
             // 0. AL-M4 idempotency guard (cart-based checkout only — an
             //    explicit-lines/subscription order never touches a cart).
             //    Canonical lock order, extended: cart → buyer (COD only) →
@@ -317,6 +320,16 @@ class CheckoutService
             if ($method === PaymentMethod::Cod && $grandTotalSen > $this->codSettings->max_order_sen) {
                 throw new CheckoutException(__('Cash on delivery is limited to orders up to :max.', [
                     'max' => Money::format($this->codSettings->max_order_sen),
+                ]));
+            }
+
+            // HBA-U01-01: the buyer confirms the exact number charged, so ANY
+            // difference (up or down) refuses and rolls back. The charge is
+            // always $grandTotalSen from the locked computation above; the
+            // client's value is only compared, never charged.
+            if ($expectedTotalSen !== null && $expectedTotalSen !== $grandTotalSen) {
+                throw new TotalChangedException($grandTotalSen, __('The total changed to :total after you opened checkout. Check it and place your order again.', [
+                    'total' => Money::format($grandTotalSen),
                 ]));
             }
 
